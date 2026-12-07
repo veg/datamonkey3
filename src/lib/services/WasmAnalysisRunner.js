@@ -279,6 +279,12 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 			args.push('--output', `${inputFiles[0]}.NRM.json`);
 		}
 
+		// Contrast-FEL's batch file defaults its output to <alignment>.FEL.json, but the result
+		// is downloaded below as <alignment>.CONTRAST-FEL.json, so name the file explicitly.
+		if (method.toLowerCase() === 'contrast-fel') {
+			args.push('--output', `${inputFiles[0]}.CONTRAST-FEL.json`);
+		}
+
 		// Map configuration parameters to HyPhy command line arguments
 		for (const [key, value] of Object.entries(config)) {
 			if (
