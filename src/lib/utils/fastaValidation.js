@@ -285,7 +285,7 @@ const STOP_CODONS_BY_GENETIC_CODE = {
 	7: ['TAA', 'TAG'], // Euplotid nuclear
 	8: ['TAA', 'TAG', 'TGA'], // Alternative yeast nuclear
 	9: ['TAA', 'TAG'], // Ascidian mitochondrial
-	10: ['TAA', 'TAG'], // Flatworm mitochondrial
+	10: ['TAG'], // Flatworm mitochondrial (TAA codes for Tyr, TGA for Trp)
 	11: ['TAA', 'TGA'] // Blepharisma nuclear
 };
 
