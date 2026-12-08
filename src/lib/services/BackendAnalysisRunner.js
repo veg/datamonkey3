@@ -8,7 +8,26 @@ import { DATAMONKEY_SERVER_URL } from '../config/env.ts';
 import { BaseAnalysisRunner } from './BaseAnalysisRunner.js';
 import { analysisStore } from '../../stores/analyses.js';
 import { sanitizeSequenceNames } from '../utils/fastaValidation.js';
-import { geneticCodeId } from '../config/geneticCodes.js';
+import { geneticCodeId, geneticCodeName } from '../config/geneticCodes.js';
+
+/** DM3 method names whose server-side route differs from the lowercased method name. */
+const BACKEND_METHOD_NAMES = {
+	'contrast-fel': 'cfel',
+	'multi-hit': 'multihit',
+	'b-still': 'bstill'
+};
+
+/**
+ * The name the server registers a method's socket events under (`<name>:spawn`, `:check`,
+ * `:cancel`, `:resubscribe`; see lib/routes/analysis-routes.js).
+ *
+ * @param {string} method DM3 method name
+ * @returns {string}
+ */
+export function backendMethodName(method) {
+	const lower = String(method).toLowerCase();
+	return BACKEND_METHOD_NAMES[lower] || lower;
+}
 
 /**
  * Resolve a `branchesToTest` UI value to the string the backend's `branches` param accepts.
@@ -106,6 +125,10 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 		// jobId -> timeoutId, for jobs submitted but not yet acknowledged by the server.
 		// Armed only by runAnalysis; reconnectToJobs has its own 10s ack and must not arm these.
 		this.submissionWatchdogs = new Map();
+
+		// jobId -> DM3 method name. The server registers cancel (and resubscribe) per method, as
+		// '<method>:cancel', so the method has to be known at cancel time.
+		this.jobMethods = new Map();
 	}
 
 	/**
@@ -515,13 +538,8 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 
 			// Submit to backend
 			// Map method names to backend socket event names
-			const methodNameMap = {
-				'contrast-fel': 'cfel',
-				'multi-hit': 'multihit',
-				'b-still': 'bstill'
-			};
-			const backendMethodName = methodNameMap[method.toLowerCase()] || method.toLowerCase();
-			const eventName = `${backendMethodName}:spawn`;
+			const eventName = `${backendMethodName(method)}:spawn`;
+			this.jobMethods.set(jobId, method);
 
 			// Strip embedded trees from alignment data (NEXUS or FASTA)
 			const cleanedFastaData = stripEmbeddedTrees(fastaData);
@@ -577,6 +595,7 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 			this.clearSubmissionWatchdog(jobId);
 			await this.completeAnalysis(analysisId, false, null, `Submission failed: ${error.message}`);
 			this.activeAnalyses.delete(jobId);
+			this.jobMethods.delete(jobId);
 			throw error;
 		}
 	}
@@ -644,12 +663,8 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 						this.activeAnalyses.set(jobId, analysis.id);
 
 						// Resubscribe to job events
-						const methodNameMap = {
-							'contrast-fel': 'cfel',
-							'multi-hit': 'multihit'
-						};
-						const backendMethodName = methodNameMap[method] || method;
-						this.socket.emit(`${backendMethodName}:resubscribe`, { id: jobId });
+						this.jobMethods.set(jobId, method);
+						this.socket.emit(`${backendMethodName(method)}:resubscribe`, { id: jobId });
 
 						// Update status back to running
 						await analysisStore.updateAnalysis(analysis.id, {
@@ -700,48 +715,73 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 	}
 
 	/**
-	 * Prepare analysis parameters based on method and config
+	 * The named branch groups of a Contrast-FEL config, in group order.
+	 *
+	 * Reads branchSet1, branchSet2, branchSet3, ... (and the kebab-case `branch-setN` spelling) rather
+	 * than a fixed pair, so a third group reaches the server instead of being dropped.
+	 *
+	 * @param {object} config
+	 * @returns {string[]}
+	 */
+	collectBranchSets(config) {
+		return Object.keys(config)
+			.map((key) => ({ key, match: /^branch-?set(\d+)$/i.exec(key) }))
+			.filter(({ key, match }) => match && typeof config[key] === 'string' && config[key].trim())
+			.sort((a, b) => Number(a.match[1]) - Number(b.match[1]))
+			.map(({ key }) => config[key].trim());
+	}
+
+	/**
+	 * Prepare analysis parameters based on method and config.
+	 *
+	 * The result is the `job` object the server hands to the method's job class, so every key here is
+	 * a key a descriptor in datamonkey-js-server (app/<method>/descriptor.js) actually reads. When no
+	 * `msa` or `analysis` object is present the descriptors take the flat fallbacks: the genetic code
+	 * comes from `genetic_code` (a NAME, e.g. 'Vertebrate-mtDNA', not the numeric id) and each option
+	 * from its snake_case key. The earlier hyphenated spellings ('ds-variation', 'burn-in',
+	 * 'error-sink', ...) are not read by any descriptor, so those options were silently dropped and
+	 * the server ran its defaults. src/test/server-param-contract.test.js feeds this output through
+	 * the real descriptors to keep the two sides in step.
 	 */
 	prepareAnalysisParameters(method, config) {
+		const gencodeid =
+			config.geneticCodeId !== undefined
+				? config.geneticCodeId
+				: this.mapGeneticCodeToId(config.geneticCode);
 		const baseParams = {
 			analysis_type: method.toLowerCase(),
-			// Use genetic code ID if available, otherwise map name to ID
-			gencodeid:
-				config.geneticCodeId !== undefined
-					? config.geneticCodeId
-					: this.mapGeneticCodeToId(config.geneticCode)
+			gencodeid,
+			// The key every descriptor reads when the payload has no `msa` entry.
+			genetic_code: geneticCodeName(gencodeid)
 		};
+		const yesNo = (value) => (value === true || value === 'Yes' ? 'Yes' : 'No');
 
 		// Method-specific parameter mapping
 		switch (method.toLowerCase()) {
 			case 'fel':
 				return {
 					...baseParams,
-					// Map FEL-specific parameters to backend format
-					'ds-variation': config.srv === 'Yes' ? 1 : 2,
+					rate_variation: config.srv === 'Yes' ? 'Yes' : 'No',
 					multiple_hits: config.multipleHits || 'None',
 					site_multihit: config.siteMultihit || 'Estimate',
 					resample: config.resample || 0,
-					'confidence-interval': config.confidenceIntervals ? true : false,
-					pvalue: config.pValueThreshold || 0.1,
-					branches: resolveBranchesParam(config.branchesToTest),
-					samples: 100
+					ci: config.confidenceIntervals ? 'Yes' : 'No',
+					p_value: config.pValueThreshold || 0.1,
+					branches: resolveBranchesParam(config.branchesToTest)
 				};
 
 			case 'slac':
 				return {
 					...baseParams,
-					pvalue: config.pvalue || config.pValueThreshold || 0.1,
+					p_value: config.pvalue || config.pValueThreshold || 0.1,
 					branches: resolveBranchesParam(config.branchesToTest),
-					samples: config.samples || 100,
-					code: config.code || 'Universal'
+					samples: config.samples || 100
 				};
 
 			case 'meme':
 				return {
 					...baseParams,
-					// Map MEME-specific parameters to backend format
-					pvalue: config.pvalue || config.pValueThreshold || 0.1,
+					p_value: config.pvalue || config.pValueThreshold || 0.1,
 					rates: config.rates || 2,
 					multiple_hits: config.multiple_hits || 'None',
 					site_multihit: config.site_multihit || 'Estimate',
@@ -772,7 +812,6 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 			case 'absrel':
 				return {
 					...baseParams,
-					// Map aBSREL-specific parameters to backend format
 					branches: resolveBranchesParam(config.branchesToTest),
 					multiple_hits: config.multipleHits || 'None',
 					srv: config.srv || 'Yes',
@@ -783,50 +822,39 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 				return {
 					...baseParams,
 					branches: 'All',
-					code: 'Universal',
 					type: 'codon',
 					steps: config.steps || 10000,
-					'burn-in': config.burnIn || 1000,
+					burn_in: config.burnIn ?? 1000,
 					samples: config.samples || 100,
-					'chain-sample': 100,
-					'max-parents': config.maxParents || 1,
-					'min-subs': config.minSubs || 1
+					max_parents: config.maxParents ?? 1,
+					min_subs: config.minSubs ?? 1
 				};
 
-			case 'busted':
+			case 'busted': {
 				// Handle both camelCase and kebab-case parameter names
-				const errorSinkValue = config.errorSink || config['error-sink'];
+				const errorSinkValue = config.errorSink ?? config['error-sink'];
 				return {
 					...baseParams,
-					// Map BUSTED-specific parameters to backend format
 					branches: resolveBranchesParam(config.branchesToTest),
 					srv: config.srv || 'Yes',
-					'error-sink':
-						errorSinkValue === true
-							? 'Yes'
-							: errorSinkValue === false
-								? 'No'
-								: errorSinkValue || 'No',
-					'multiple-hits': config.multipleHits || config['multiple-hits'] || 'None',
+					// BUSTED-E. The descriptor reads `error_protection` (then `error_sink`) and passes a
+					// Yes/No string through untouched.
+					error_protection: yesNo(errorSinkValue),
+					multiple_hits: config.multipleHits || config['multiple-hits'] || 'None',
 					rates: config.rates || 3,
-					'syn-rates': config.synRates || config['syn-rates'] || 3,
-					'grid-size': config.gridSize || config['grid-size'] || 250,
-					'starting-points': config.startingPoints || config['starting-points'] || 1
+					syn_rates: config.synRates || config['syn-rates'] || 3,
+					grid_size: config.gridSize || config['grid-size'] || 250,
+					starting_points: config.startingPoints || config['starting-points'] || 1
 				};
+			}
 
-			case 'contrast-fel':
-				// Contrast-FEL uses branch-set as an array for multiple sets
-				const branchSets = [];
-				if (config.branchSet1 || config['branch-set1']) {
-					branchSets.push(config.branchSet1 || config['branch-set1'] || 'Set1');
-				}
-				if (config.branchSet2 || config['branch-set2']) {
-					branchSets.push(config.branchSet2 || config['branch-set2'] || 'Set2');
-				}
+			case 'contrast-fel': {
+				// Every named branch group goes to the server, which joins the array with ':'. The first
+				// two are the classic Set1/Set2 comparison; branchSet3 and up are the optional extras.
+				const branchSets = this.collectBranchSets(config);
 
 				return {
 					...baseParams,
-					// Map Contrast-FEL specific parameters to backend format
 					srv: config.srv === 'Yes' ? 'Yes' : 'No',
 					permutations: config.permutations === 'Yes' ? 'Yes' : 'No',
 					pvalue: config.pvalue || config.pValueThreshold || 0.05,
@@ -834,6 +862,7 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 					'branch-set': branchSets.length > 0 ? branchSets : ['Set1', 'Set2'],
 					output: config.output || ''
 				};
+			}
 
 			case 'gard':
 				// Map frontend rv to backend site_to_site_variation
@@ -897,7 +926,7 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 					models: config.models || 'All',
 					rates: config.rates || 3,
 					mode: config.mode || 'Classic mode',
-					'kill-zero-lengths': config.killZeroLengths || config['kill-zero-lengths'] || 'No'
+					kill_zero_lengths: config.killZeroLengths || config['kill-zero-lengths'] || 'No'
 				};
 
 			case 'axomeme': {
@@ -959,7 +988,7 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 						source: 'none'
 					},
 			executionMode: 'backend',
-			backendEvent: `${method.toLowerCase()}:spawn`,
+			backendEvent: `${backendMethodName(method)}:spawn`,
 			socketParams: {
 				msa: '[FASTA_DATA]', // Placeholder for actual data
 				tree: treeData ? '[TREE_DATA]' : null,
@@ -975,10 +1004,17 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 		// Find jobId for this analysis
 		for (const [jobId, aId] of this.activeAnalyses.entries()) {
 			if (aId === analysisId) {
-				// Emit cancel event if supported by backend
+				// The server only registers '<method>:cancel' and reads `id` from the payload
+				// (lib/routes/analysis-routes.js); a bare 'cancel' event has no handler.
+				const method = this.jobMethods.get(jobId);
 				if (this.socket && this.socket.connected) {
-					this.socket.emit('cancel', { jobId });
+					if (method) {
+						this.socket.emit(`${backendMethodName(method)}:cancel`, { id: jobId });
+					} else {
+						console.warn(`Cannot cancel job ${jobId} on the server: its method is unknown`);
+					}
 				}
+				this.jobMethods.delete(jobId);
 				this.clearSubmissionWatchdog(jobId);
 				this.activeAnalyses.delete(jobId);
 				break;
@@ -998,7 +1034,7 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 		}
 
 		const analysisParams = this.prepareAnalysisParameters(method, config);
-		const eventName = `${method.toLowerCase()}:check`;
+		const eventName = `${backendMethodName(method)}:check`;
 
 		return new Promise((resolve, reject) => {
 			const timeout = setTimeout(() => {
@@ -1028,6 +1064,7 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 		// and in a test suite that reuses this singleton they leak across cases.
 		this.clearAllSubmissionWatchdogs();
 		this.activeAnalyses.clear();
+		this.jobMethods.clear();
 	}
 
 	/**
