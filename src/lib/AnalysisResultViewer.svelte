@@ -20,6 +20,8 @@
 		FubarVisualization,
 		PrimeVisualization
 	} from 'hyphy-scope';
+	import * as hyphyScope from 'hyphy-scope';
+	import { pickContrastFelViewer } from './utils/contrastFelViewer.js';
 	import AbsrelVisualizationWrapper from './AbsrelVisualizationWrapper.svelte';
 	import FubarVisualizationWrapper from './FubarVisualizationWrapper.svelte';
 	import MultiHitVisualizationWrapper from './MultiHitVisualizationWrapper.svelte';
@@ -112,8 +114,10 @@
 		const methodLower = method.toLowerCase();
 		switch (methodLower) {
 			case 'fel':
-			case 'contrast-fel':
 				return HyphyScopeFel;
+			case 'contrast-fel':
+				// Group-difference tests, per-group rates and q-values need hyphy-scope's own viewer
+				return pickContrastFelViewer(hyphyScope, HyphyScopeFel);
 			case 'axomeme':
 				// Not a hyphy-scope visualiser — AxoMEME emits per-site predictions rather than a HyPhy
 				// results document — but it renders through the same slot, which takes any component
