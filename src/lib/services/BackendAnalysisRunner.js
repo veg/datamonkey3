@@ -740,7 +740,7 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 	 * comes from `genetic_code` (a NAME, e.g. 'Vertebrate-mtDNA', not the numeric id) and each option
 	 * from its snake_case key. The earlier hyphenated spellings ('ds-variation', 'burn-in',
 	 * 'error-sink', ...) are not read by any descriptor, so those options were silently dropped and
-	 * the server ran its defaults. src/test/backend-param-contract.test.js feeds this output through
+	 * the server ran its defaults. src/test/server-param-contract.test.js feeds this output through
 	 * the real descriptors to keep the two sides in step.
 	 */
 	prepareAnalysisParameters(method, config) {
