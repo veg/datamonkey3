@@ -9,6 +9,7 @@ import { get } from 'svelte/store';
 import { validateCodonAlignment, isJSParseableFormat } from '../utils/fastaValidation.js';
 import { fileMetricsStore } from '../../stores/fileInfo.js';
 import { calculateRuntimeEstimate } from '../utils/timingEstimates.js';
+import { newJobId } from '../utils/jobId.js';
 
 /**
  * Methods that require codon-aligned input (sequence length divisible by 3, no premature stop codons).
@@ -318,6 +319,7 @@ export class BaseAnalysisRunner {
 	 * Generate a unique job ID
 	 */
 	generateJobId(method) {
-		return `${method}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+		// The uuid makes the id unguessable: for backend runs it is the capability in a result link.
+		return newJobId(method);
 	}
 }
