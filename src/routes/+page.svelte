@@ -15,6 +15,14 @@
 	import { applyAlignmentEdits } from '../lib/utils/alignmentEdits.js';
 	import { validateCodonAlignment, isJSParseableFormat } from '../lib/utils/fastaValidation.js';
 	import {
+		resolveUploadSpec,
+		datareaderParams,
+		dataTypeFromFileInfo,
+		codonFailureHint
+	} from '../lib/utils/dataType.js';
+	import { uploadSpec } from '../stores/uploadSpec.js';
+	import { GENETIC_CODES } from '../lib/config/geneticCodes.js';
+	import {
 		analysisStore,
 		currentAnalysis,
 		activeAnalysisProgress,
@@ -745,15 +753,17 @@
 	async function handleFileUpload(event) {
 		// Track which entry point fired this call and which awaited step we're on,
 		// so the file-validation-error catch can include both in telemetry.
-		const source = event.isSelection
-			? 'reselect'
-			: event.isDemo
-				? 'demo'
-				: event.isRepaired
-					? 'repair'
-					: event.isEdited
-						? 'edit'
-						: 'upload';
+		const source = event.isRecheck
+			? 'recheck'
+			: event.isSelection
+				? 'reselect'
+				: event.isDemo
+					? 'demo'
+					: event.isRepaired
+						? 'repair'
+						: event.isEdited
+							? 'edit'
+							: 'upload';
 		// Captured before the first await: the reset in `finally` needs the element even on the
 		// failure path, and by then `event` may be long gone from the caller's scope.
 		const inputEvent = event;
@@ -802,7 +812,9 @@
 					(a) => a.fileId === event.fileId && a.method === 'datareader' && a.status === 'completed'
 				);
 
-				if (existingAnalyses.length > 0) {
+				// A re-check exists to read the file again under a different data type or genetic
+				// code, so the stored result for the old choice must not be replayed.
+				if (existingAnalyses.length > 0 && !event.isRecheck) {
 					// Use the most recent completed analysis
 					const mostRecentAnalysis = existingAnalyses.sort((a, b) => b.createdAt - a.createdAt)[0];
 					console.log('Using existing DATAREADER analysis:', mostRecentAnalysis.id);
@@ -811,6 +823,8 @@
 					if (mostRecentAnalysis.result) {
 						try {
 							fileMetricsJSON = JSON.parse(mostRecentAnalysis.result);
+							syncUploadSpecFromFile(fileMetricsJSON);
+							applyFileGeneticCode(fileMetricsJSON);
 
 							// Set the file and its metrics in the store
 							fileMetricsStore.set(fileMetricsJSON);
@@ -884,7 +898,7 @@
 
 			let analysisId;
 
-			if (existingDatareaderAnalyses.length > 0 && event.isSelection) {
+			if (existingDatareaderAnalyses.length > 0 && event.isSelection && !event.isRecheck) {
 				// Use the existing analysis
 				analysisId = existingDatareaderAnalyses[0].id;
 				console.log('Using existing DATAREADER analysis:', analysisId);
@@ -893,6 +907,8 @@
 				const existingAnalysis = await analysisStore.getAnalysis(analysisId);
 				if (existingAnalysis && existingAnalysis.result) {
 					fileMetricsJSON = JSON.parse(existingAnalysis.result);
+					syncUploadSpecFromFile(fileMetricsJSON);
+					applyFileGeneticCode(fileMetricsJSON);
 
 					// Set the file and its metrics in the store
 					fileMetricsStore.set(fileMetricsJSON);
@@ -937,26 +953,31 @@
 			currentStage = 'mount';
 			const fileText = await file.text();
 
-			// Pre-flight codon check, BEFORE HyPhy runs. datareader.bf reads with the Universal
-			// codon table (genCodeID = 0) by default, so a length that is not a multiple of 3 or an
-			// in-frame stop codon is rejected here at upload — but with a raw HyPhy message the user
-			// cannot act on. validateCodonAlignment produces the clear, actionable report (site count
-			// not divisible by 3; in-frame stop codons in alignment columns) and throws it now, so the
-			// existing catch block classifies it ('not-codon-aligned' / 'stop-codons') and the file is
-			// never sent to HyPhy unnecessarily. Only for formats our JS parser recognizes (FASTA +
-			// NEXUS); PHYLIP/MEGA/CLUSTAL bypass this and defer to HyPhy, matching validateInput.
-			// Issues #140 and #206.
-			if (isJSParseableFormat(fileText)) {
-				const codonCheck = validateCodonAlignment(fileText, 0);
+			// What to read the file as: the user's data type and genetic code, with 'auto' resolved
+			// from the file's alphabet. This is the only place the choice becomes a number for
+			// datareader.bf (genCodeID: 0-11 codon code, -1 nucleotide, -2 amino acid).
+			const spec = resolveUploadSpec(fileText, $uploadSpec);
+
+			// Pre-flight codon check, BEFORE HyPhy runs, for codon data only. A length that is not a
+			// multiple of 3 or an in-frame stop codon is rejected here, under the CHOSEN genetic code
+			// (TGA is a stop in the Universal code and tryptophan in vertebrate mtDNA), with a clear,
+			// actionable report rather than a raw HyPhy message. It throws now, so the existing catch
+			// block classifies it ('not-codon-aligned' / 'stop-codons') and the file is never sent to
+			// HyPhy unnecessarily. Only for formats our JS parser recognizes (FASTA + NEXUS);
+			// PHYLIP/MEGA/CLUSTAL bypass this and defer to HyPhy, matching validateInput. Protein and
+			// non-coding nucleotide alignments have no reading frame to check. Issues #140 and #206.
+			if (spec.dataType === 'codon' && isJSParseableFormat(fileText)) {
+				const codonCheck = validateCodonAlignment(fileText, spec.geneticCodeId);
 				if (!codonCheck.valid) {
 					currentStage = 'preflight';
-					throw new Error(codonCheck.errors.join('\n'));
+					throw new Error([...codonCheck.errors, codonFailureHint()].join('\n'));
 				}
 			}
 
 			let inputFiles = await cliObj.mount([
 				{ name: 'user.nex', data: fileText },
 				{ name: 'datareader.bf', data: dataReader },
+				{ name: 'datareader_params.ibf', data: datareaderParams(spec.genCodeID) },
 				{ name: 'HyPhyGlobals.ibf', data: HyPhyGlobals },
 				{ name: 'chooseGeneticCode.def', data: chooseGeneticCode },
 				{ name: 'ReadDelimitedFiles.bf', data: ReadDelimitedFiles },
@@ -1080,7 +1101,10 @@
 				fileMetricsStore.set(fileMetricsJSON);
 				// Clean up legacy references to "detailed report below" from datareader.bf
 				const cleanedError = fileMetricsJSON.error.replace(/\s*\(detailed report below\)/gi, '');
-				throw new Error(cleanedError);
+				// Only codon reads can be fixed by choosing another type or code.
+				throw new Error(
+					spec.dataType === 'codon' ? `${cleanedError}\n${codonFailureHint()}` : cleanedError
+				);
 			}
 
 			// Datareader.bf always emits a canonical FASTA alongside its JSON so the
@@ -1107,6 +1131,7 @@
 			// Set the file and its metrics in the store
 			fileMetricsStore.set(fileMetricsJSON);
 			alignmentFileStore.set(file);
+			applyFileGeneticCode(fileMetricsJSON);
 
 			trackEvent('file-validation-success', {
 				format:
@@ -1246,6 +1271,59 @@
 			// failure loop is exactly the case this exists for.
 			resetFileInput(inputEvent);
 			// The Run gate is cleared however the re-read ended: success, rejection or throw.
+			revalidatingFileId.set(null);
+		}
+	}
+
+	/**
+	 * Make the data type and genetic code controls describe the file on screen. A stored file
+	 * carries what it was read as in FILE_INFO.gencodeid, so selecting it must not leave the
+	 * controls showing the previous file's choice.
+	 */
+	function syncUploadSpecFromFile(metrics) {
+		const info = metrics?.FILE_INFO;
+		const dataType = dataTypeFromFileInfo(info);
+		if (!dataType) return;
+		const id = Number(info.gencodeid ?? 0);
+		uploadSpec.set({
+			dataType,
+			geneticCodeId: GENETIC_CODES.some((c) => c.id === id) ? id : 0
+		});
+	}
+
+	/**
+	 * Start the method form on the genetic code the file was read under, so a mitochondrial file is
+	 * analysed as mitochondrial unless the user changes it there. The form is not mounted while the
+	 * Data tab is showing, so writing the shared config is how the value reaches it.
+	 */
+	function applyFileGeneticCode(metrics) {
+		const info = metrics?.FILE_INFO;
+		if (dataTypeFromFileInfo(info) !== 'codon') return;
+		const entry = GENETIC_CODES.find((c) => c.id === Number(info.gencodeid ?? 0));
+		if (!entry) return;
+		analysisConfig.update((state) => ({
+			...state,
+			geneticCode: entry.hyphy,
+			geneticCodeId: entry.id
+		}));
+	}
+
+	/**
+	 * The data type or genetic code changed: read the file on screen again under the new choice.
+	 * Works for a file that was rejected too (it is stored before it is read), which is the case
+	 * that matters: a mitochondrial alignment fails under the Universal code, and choosing the right
+	 * code is the fix.
+	 */
+	async function handleSpecChange() {
+		const id = $currentFile?.id;
+		if (!id) return;
+		try {
+			const stored = await persistentFileStore.getFile(id);
+			if (!stored) return;
+			revalidatingFileId.set(id);
+			await handleFileUpload({ isSelection: true, isRecheck: true, fileId: id, file: stored });
+		} catch (err) {
+			console.error('Failed to re-check file:', err);
 			revalidatingFileId.set(null);
 		}
 	}
@@ -1581,6 +1659,7 @@
 						{handleValidated}
 						{handleUseRepaired}
 						{handleAlignmentEdited}
+						{handleSpecChange}
 						{activeTab}
 						onChange={changeTab}
 					/>
