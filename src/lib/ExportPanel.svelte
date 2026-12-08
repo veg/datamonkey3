@@ -276,7 +276,7 @@
 					<button
 						on:click={exportScreenedNexus}
 						class="flex items-center rounded border border-brand-royal px-4 py-2 font-semibold text-brand-royal hover:bg-surface-sunken focus:outline-none focus:ring-2 focus:ring-brand-royal focus:ring-offset-2"
-						title="The alignment split at GARD's breakpoints, with a tree for each fragment. Use it as the input for FEL, MEME, BUSTED and other methods."
+						title="The alignment split at GARD's breakpoints, with a tree for each fragment."
 					>
 						<Download class="mr-2 h-5 w-5" />
 						Download screened NEXUS
