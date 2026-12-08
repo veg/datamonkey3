@@ -10,6 +10,7 @@
 	import BranchSelector from './BranchSelector.svelte';
 	import RunOutlook from './RunOutlook.svelte';
 	import RunStrip from './RunStrip.svelte';
+	import LegacyMethodsCard from './LegacyMethodsCard.svelte';
 	import { analysisStore } from '../stores/analyses';
 	import { currentFile, revalidatingFileId } from '../stores/fileInfo';
 	import { treeHasBranchLengths } from './services/prescreen/scope.js';
@@ -724,6 +725,7 @@
 					</option>
 				{/each}
 			</select>
+			<LegacyMethodsCard variant="compact" />
 		</div>
 
 		<!-- What a Re-run actually brought back. Built from the restored values, never from a fixed
