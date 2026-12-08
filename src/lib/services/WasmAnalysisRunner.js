@@ -345,6 +345,14 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 					// GARD's data type. HyPhy's option is called `type`, and it spells protein
 					// 'amino-acid'; passing `--datatype` left GARD reading every file as nucleotides.
 					args.push('--type', hyphyDataTypeArg(String(value)));
+				} else if (key === 'posteriorMethod') {
+					// FADE's estimator. The key cannot be `method`: that name is the analysis itself and is
+					// skipped above.
+					args.push('--method', String(value));
+				} else if (key === 'concentrationParameter') {
+					// FADE declares this one with an underscore, so the kebab-case fall-through would
+					// send a flag HyPhy does not know.
+					args.push('--concentration_parameter', String(value));
 				} else if (key === 'srv') {
 					// Synonymous rate variation
 					args.push('--srv', String(value));
