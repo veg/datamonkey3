@@ -513,24 +513,103 @@ export const METHOD_ADVANCED_OPTIONS = {
 			description: 'Minimum number of substitutions required per site'
 		}
 	},
+	// FADE's options are the ones DM2's FADE form offers (datamonkey-js src/jsx/forms/fade.jsx), under
+	// the names FADE.bf's KeywordArgument declarations use: --model, --method, --grid, --chains,
+	// --chain-length, --burn-in, --samples and --concentration_parameter. FADE tests a protein
+	// alignment, so there is no genetic code and no p-value: evidence is a Bayes factor, which is a
+	// display threshold in the viewer rather than an input to the run.
 	fade: {
-		pValueThreshold: {
+		branchesToTest: {
+			type: 'select',
+			label: 'Branches to Test',
+			default: 'All',
+			options: ['All', 'Internal', 'Leaves'],
+			description: 'Which branches to test for directional selection'
+		},
+		model: {
+			type: 'select',
+			label: 'Substitution model',
+			default: 'LG',
+			options: [
+				'LG',
+				'WAG',
+				'JTT',
+				'JC69',
+				'mtMet',
+				'mtVer',
+				'mtInv',
+				'gcpREV',
+				'HIVBm',
+				'HIVWm',
+				'GTR'
+			],
+			description:
+				'Baseline amino acid model. LG, WAG and JTT are generalist models; mtMet, mtVer, mtInv, gcpREV, HIVBm and HIVWm are specialist; GTR estimates 189 exchangeabilities.'
+		},
+		posteriorMethod: {
+			type: 'select',
+			label: 'Posterior estimation method',
+			default: 'Variational-Bayes',
+			options: ['Variational-Bayes', 'Collapsed-Gibbs', 'Metropolis-Hastings'],
+			description:
+				'Variational-Bayes is the fastest and the recommended default; Collapsed-Gibbs is intermediate; Metropolis-Hastings is the slowest and is the implementation from the original paper.'
+		},
+		grid: {
 			type: 'number',
-			label: 'P-value threshold',
-			default: 0.1,
+			label: 'Number of grid points',
+			default: 20,
+			min: 5,
+			max: 50,
+			step: 1
+		},
+		chains: {
+			type: 'number',
+			label: 'Number of MCMC chains',
+			default: 5,
+			min: 2,
+			max: 20,
+			step: 1,
+			dependsOn: 'posteriorMethod',
+			enabledWhen: ['Metropolis-Hastings']
+		},
+		chainLength: {
+			type: 'number',
+			label: 'Length of each chain',
+			default: 2000000,
+			min: 500000,
+			max: 50000000,
+			step: 500000,
+			dependsOn: 'posteriorMethod',
+			enabledWhen: ['Collapsed-Gibbs', 'Metropolis-Hastings']
+		},
+		burnIn: {
+			type: 'number',
+			label: 'Samples used as burn-in',
+			default: 1000000,
+			min: 25000,
+			max: 47500000,
+			step: 500000,
+			description: 'Between 5% and 95% of the chain length',
+			dependsOn: 'posteriorMethod',
+			enabledWhen: ['Collapsed-Gibbs', 'Metropolis-Hastings']
+		},
+		samples: {
+			type: 'number',
+			label: 'Samples drawn from each chain',
+			default: 100,
+			min: 50,
+			max: 1000000,
+			step: 10,
+			dependsOn: 'posteriorMethod',
+			enabledWhen: ['Collapsed-Gibbs', 'Metropolis-Hastings']
+		},
+		concentrationParameter: {
+			type: 'number',
+			label: 'Concentration parameter of the Dirichlet prior',
+			default: 0.5,
 			min: 0.001,
 			max: 1,
 			step: 0.001
-		},
-		gridPoints: { type: 'number', label: 'Grid points', default: 20, min: 5, max: 50 },
-		mcmcChains: { type: 'number', label: 'MCMC chains', default: 5, min: 2, max: 20 },
-		mcmcSamples: {
-			type: 'number',
-			label: 'MCMC samples',
-			default: 2000000,
-			min: 100000,
-			max: 10000000,
-			step: 100000
 		}
 	},
 	relax: {

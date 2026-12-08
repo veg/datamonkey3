@@ -41,6 +41,27 @@ function resolveBranchesParam(value) {
 }
 
 /**
+ * FADE's sampling options constrain one another (FADE.bf prompts them with bounds derived from the
+ * chain length): burn-in is 5%-95% of the chain, and the samples drawn cannot exceed what is left
+ * after burn-in. A static min/max on each input cannot say that, and a violation otherwise surfaces
+ * only after the job has queued. Variational Bayes ignores all of them, so it is not checked.
+ *
+ * @param {object} config the FADE options as the selector stores them
+ */
+function assertFadeChainSettings(config) {
+	if ((config.posteriorMethod || 'Variational-Bayes') === 'Variational-Bayes') return;
+	const length = config.chainLength ?? 2000000;
+	const burnIn = config.burnIn ?? 1000000;
+	const samples = config.samples ?? 100;
+	if (burnIn < Math.ceil(0.05 * length) || burnIn > Math.floor(0.95 * length)) {
+		throw new Error('FADE burn-in must be between 5% and 95% of the chain length.');
+	}
+	if (samples > length - burnIn) {
+		throw new Error('FADE cannot draw more samples than the chain length minus the burn-in.');
+	}
+}
+
+/**
  * Strip embedded trees from alignment data
  * Both NEXUS and FASTA files can contain embedded trees that take precedence over separate tree files
  */
@@ -930,6 +951,26 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 					...(config.referenceSequence ? { reference_sequence: config.referenceSequence } : {})
 				};
 			}
+
+			case 'fade':
+				// Keys are the ones app/fade/descriptor.js reads from params.job. substitution_model and
+				// posterior_estimation_method are NOT used: the descriptor treats those as DM2's numeric form
+				// ids (1 = LG ... 11 = GTR, 1-3 for the method) and looks them up, so a name sent there is
+				// discarded and the default silently wins. The descriptor's fallback keys `model` and
+				// `method` take the names as they are. FADE reads protein only, so no genetic code is sent.
+				assertFadeChainSettings(config);
+				return {
+					...baseParams,
+					branches: resolveBranchesParam(config.branchesToTest),
+					model: config.model || 'LG',
+					method: config.posteriorMethod || 'Variational-Bayes',
+					number_of_grid_points: config.grid ?? 20,
+					number_of_mcmc_chains: config.chains ?? 5,
+					length_of_each_chain: config.chainLength ?? 2000000,
+					number_of_burn_in_samples: config.burnIn ?? 1000000,
+					number_of_samples: config.samples ?? 100,
+					concentration_of_dirichlet_prior: config.concentrationParameter ?? 0.5
+				};
 
 			case 'prime':
 				return {

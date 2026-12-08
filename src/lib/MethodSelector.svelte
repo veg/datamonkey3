@@ -124,7 +124,7 @@
 			name: 'FADE',
 			fullName: 'FUBAR Approach to Directional Evolution',
 			shortDescription: 'Detect directional selection',
-			supported: false
+			supported: true
 		},
 		relax: {
 			name: 'RELAX',
