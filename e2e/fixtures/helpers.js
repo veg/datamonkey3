@@ -218,9 +218,9 @@ export async function getCompletedCount(page) {
  */
 export async function seedCompletedAnalysis(
 	page,
-	{ resultJson, method = 'FEL', storedMethod = null, fileName = 'bglobin.nex' } = {}
+	{ resultJson, method = 'FEL', storedMethod = null, fileName = 'bglobin.nex', metadata = undefined } = {}
 ) {
-	return await page.evaluate(async ({ resultJson, method, storedMethod, fileName, dbName, dbVersion }) => {
+	return await page.evaluate(async ({ resultJson, method, storedMethod, fileName, metadata, dbName, dbVersion }) => {
 		function openDB() {
 			return new Promise((resolve, reject) => {
 				const req = indexedDB.open(dbName, dbVersion);
@@ -266,13 +266,14 @@ export async function seedCompletedAnalysis(
 			result: resultJson,
 			createdAt: now - 60000,
 			completedAt: now,
-			options: {}
+			options: {},
+			...(metadata ? { metadata } : {})
 		});
 		await new Promise((resolve) => { analysisTx.oncomplete = resolve; });
 
 		db.close();
 		return analysisId;
-	}, { resultJson, method, storedMethod, fileName, dbName: DB_NAME, dbVersion: DB_VERSION });
+	}, { resultJson, method, storedMethod, fileName, metadata, dbName: DB_NAME, dbVersion: DB_VERSION });
 }
 
 // Alignments that exercise the data type selector. Real sequences from HyPhy's own test suite:

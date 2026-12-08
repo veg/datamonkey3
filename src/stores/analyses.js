@@ -185,6 +185,13 @@ function createAnalysisStore() {
 			}
 		},
 
+		// Find the analysis in this browser that ran as backend job `jobId`, or null.
+		async findByJobId(jobId) {
+			if (!browser || !jobId) return null;
+			const all = await analysisStorage.getAllAnalyses();
+			return all.find((a) => a?.metadata?.jobId === jobId) ?? null;
+		},
+
 		// Get an analysis by ID
 		async getAnalysis(analysisId) {
 			if (!browser) return; // Only run in browser

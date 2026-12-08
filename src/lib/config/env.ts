@@ -18,3 +18,8 @@ export const FINAL_HYPHY_EYE_URL =
 // Datamonkey backend server configuration
 export const DATAMONKEY_SERVER_URL =
 	import.meta.env.VITE_DATAMONKEY_SERVER_URL || 'http://localhost:7015';
+
+// How long a finished backend result stays available through its share link, in days. This is
+// the figure the UI states to users; it must match the server's result_retention_days
+// (DM_RESULT_RETENTION_DAYS) and whatever pruning of the backend's output directories ops runs.
+export const RESULT_RETENTION_DAYS = Number(import.meta.env.VITE_RESULT_RETENTION_DAYS) || 365;

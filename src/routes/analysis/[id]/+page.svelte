@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
+	import { isPermalinkJobId } from '../../../lib/utils/jobId.js';
 	import { page } from '$app/stores';
 	import { analysisStore } from '../../../stores/analyses';
 	import { persistentFileStore } from '../../../stores/fileInfo';
@@ -25,6 +26,12 @@
 
 				// Try to find the analysis
 				analysis = $analysisStore.analyses.find((a) => a.id === analysisId);
+
+				if (!analysis && isPermalinkJobId(analysisId)) {
+					// A backend job id rather than a local analysis id: the result may live on the server.
+					await goto('/results/' + analysisId, { replaceState: true });
+					return;
+				}
 
 				if (!analysis) {
 					error = 'Analysis not found';
