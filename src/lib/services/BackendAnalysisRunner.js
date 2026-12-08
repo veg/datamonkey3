@@ -8,7 +8,10 @@ import { DATAMONKEY_SERVER_URL } from '../config/env.ts';
 import { BaseAnalysisRunner } from './BaseAnalysisRunner.js';
 import { analysisStore } from '../../stores/analyses.js';
 import { sanitizeSequenceNames } from '../utils/fastaValidation.js';
-import { geneticCodeId } from '../config/geneticCodes.js';
+import { GENETIC_CODES, geneticCodeId } from '../config/geneticCodes.js';
+import { dataTypeFromFileInfo, hyphyDataTypeArg } from '../utils/dataType.js';
+import { fileMetricsStore } from '../../stores/fileInfo.js';
+import { get } from 'svelte/store';
 
 /**
  * Resolve a `branchesToTest` UI value to the string the backend's `branches` param accepts.
@@ -783,8 +786,10 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 				return {
 					...baseParams,
 					branches: 'All',
-					code: 'Universal',
-					type: 'codon',
+					// What datareader read the file as, and the code it was read under. BGM was fixed to
+					// Universal-code codon data, which is what made it refuse everything else.
+					code: GENETIC_CODES.find((c) => c.id === baseParams.gencodeid)?.hyphy ?? 'Universal',
+					type: hyphyDataTypeArg(dataTypeFromFileInfo(get(fileMetricsStore)?.FILE_INFO)),
 					steps: config.steps || 10000,
 					'burn-in': config.burnIn || 1000,
 					samples: config.samples || 100,

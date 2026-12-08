@@ -8,6 +8,7 @@ import { toastStore } from '../../stores/toast.js';
 import { get } from 'svelte/store';
 import { validateCodonAlignment, isJSParseableFormat } from '../utils/fastaValidation.js';
 import { fileMetricsStore } from '../../stores/fileInfo.js';
+import { dataTypeFromFileInfo, methodDataTypeIssue } from '../utils/dataType.js';
 import { calculateRuntimeEstimate } from '../utils/timingEstimates.js';
 
 /**
@@ -288,7 +289,20 @@ export class BaseAnalysisRunner {
 		// parseAlignment would reject them with confusing "Sequence data found
 		// before header" errors. In those cases, defer validation to HyPhy on
 		// the analysis run — matching dm2's behavior.
-		if (CODON_AWARE_METHODS.has(method.toLowerCase()) && isJSParseableFormat(fastaData)) {
+		//
+		// A file datareader read as protein or non-coding nucleotide has no codons to check, and a
+		// method that cannot take that data type is refused here rather than failing inside HyPhy.
+		const dataType = dataTypeFromFileInfo(get(fileMetricsStore)?.FILE_INFO);
+		const dataTypeIssue = methodDataTypeIssue(method, dataType);
+		if (dataTypeIssue) {
+			throw new Error(dataTypeIssue);
+		}
+		const isCodonData = dataType === null || dataType === 'codon';
+		if (
+			isCodonData &&
+			CODON_AWARE_METHODS.has(method.toLowerCase()) &&
+			isJSParseableFormat(fastaData)
+		) {
 			const geneticCodeId = config.geneticCodeId !== undefined ? config.geneticCodeId : 0;
 			const result = validateCodonAlignment(fastaData, geneticCodeId);
 			if (!result.valid) {

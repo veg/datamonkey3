@@ -11,6 +11,8 @@ import { getCachedOrCompute, generateAnalysisKey } from '../utils/cacheUtils.js'
 import { sanitizeSequenceNames } from '../utils/fastaValidation.js';
 import { safeParseJSON } from '../utils/jsonUtils.js';
 import { canonicalGeneticCodeName } from '../config/geneticCodes.js';
+import { dataTypeFromFileInfo, hyphyDataTypeArg } from '../utils/dataType.js';
+import { fileMetricsStore } from '../../stores/fileInfo.js';
 
 /**
  * hyphy-analyses custom analyses that are NOT packed into the WASM /res/ image.
@@ -339,6 +341,10 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 					const codeName = canonicalGeneticCodeName(String(value));
 					console.log('🧬 WASM - Using genetic code:', codeName);
 					args.push('--code', codeName);
+				} else if (key === 'datatype') {
+					// GARD's data type. HyPhy's option is called `type`, and it spells protein
+					// 'amino-acid'; passing `--datatype` left GARD reading every file as nucleotides.
+					args.push('--type', hyphyDataTypeArg(String(value)));
 				} else if (key === 'srv') {
 					// Synonymous rate variation
 					args.push('--srv', String(value));
@@ -440,9 +446,12 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 		// Flags are their own argv tokens now, so an exact match is both correct and cheaper
 		// than the substring scan this used to do.
 		if (method.toLowerCase() === 'bgm') {
-			// BGM requires explicit data type specification
+			// BGM requires explicit data type specification: whatever datareader read the file as.
 			if (!args.includes('--type')) {
-				args.push('--type', 'codon');
+				args.push(
+					'--type',
+					hyphyDataTypeArg(dataTypeFromFileInfo(get(fileMetricsStore)?.FILE_INFO))
+				);
 			}
 			// BGM requires branches specification
 			if (!args.includes('--branches')) {
@@ -634,6 +643,10 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 					const codeName = canonicalGeneticCodeName(String(value));
 					console.log('🧬 WASM - Using genetic code:', codeName);
 					args.push('--code', codeName);
+				} else if (key === 'datatype') {
+					// GARD's data type. HyPhy's option is called `type`, and it spells protein
+					// 'amino-acid'; passing `--datatype` left GARD reading every file as nucleotides.
+					args.push('--type', hyphyDataTypeArg(String(value)));
 				} else if (key === 'srv') {
 					// Synonymous rate variation
 					args.push('--srv', String(value));
@@ -723,9 +736,12 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 
 		// Add method-specific default arguments for BGM (preview version)
 		if (method.toLowerCase() === 'bgm') {
-			// BGM requires explicit data type specification
+			// BGM requires explicit data type specification: whatever datareader read the file as.
 			if (!args.includes('--type')) {
-				args.push('--type', 'codon');
+				args.push(
+					'--type',
+					hyphyDataTypeArg(dataTypeFromFileInfo(get(fileMetricsStore)?.FILE_INFO))
+				);
 			}
 			// BGM requires branches specification
 			if (!args.includes('--branches')) {
