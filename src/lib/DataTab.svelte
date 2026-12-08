@@ -1,5 +1,10 @@
 <script>
-	import { fileMetricsStore, currentFile, alignmentFileStore } from '../stores/fileInfo';
+	import {
+		fileMetricsStore,
+		currentFile,
+		alignmentFileStore,
+		revalidatingFileId
+	} from '../stores/fileInfo';
 	import { treeStore } from '../stores/tree';
 	import DataReaderResults from './dataReaderResults.svelte';
 	import FastaValidator from './FastaValidator.svelte';
@@ -7,6 +12,7 @@
 	import FileManager from './FileManager.svelte';
 	import ErrorHandler from './ErrorHandler.svelte';
 	import DemoFileSelector from './DemoFileSelector.svelte';
+	import DataTypeSelector from './DataTypeSelector.svelte';
 	import TabNavigation from './TabNavigation.svelte';
 	import FastaExport from './FastaExport.svelte';
 	import AlignmentViewer from './AlignmentViewer.svelte';
@@ -25,6 +31,8 @@
 	export let handleValidated = () => {};
 	export let handleUseRepaired = () => {};
 	export let handleAlignmentEdited = () => {};
+	// Re-reads the file on screen after the data type or genetic code changes.
+	export let handleSpecChange = () => {};
 	// Actions attached to the validation-error card (e.g. restoring the pre-edit alignment).
 	export let validationErrorActions = [];
 
@@ -48,6 +56,10 @@
 <div class="data-tab">
 	<div class="mb-premium-xl">
 		<h2 class="mb-premium-md text-premium-header font-semibold text-text-rich">Data Input</h2>
+
+		<div class="mb-premium-md">
+			<DataTypeSelector onChange={handleSpecChange} disabled={$revalidatingFileId !== null} />
+		</div>
 
 		<div class="flex flex-wrap gap-premium-md">
 			<div class="min-w-[300px] flex-grow">

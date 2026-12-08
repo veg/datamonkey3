@@ -9,6 +9,9 @@ import { BaseAnalysisRunner } from './BaseAnalysisRunner.js';
 import { analysisStore } from '../../stores/analyses.js';
 import { sanitizeSequenceNames } from '../utils/fastaValidation.js';
 import { geneticCodeId, geneticCodeName } from '../config/geneticCodes.js';
+import { dataTypeFromFileInfo, hyphyDataTypeArg } from '../utils/dataType.js';
+import { fileMetricsStore } from '../../stores/fileInfo.js';
+import { get } from 'svelte/store';
 
 /** DM3 method names whose server-side route differs from the lowercased method name. */
 const BACKEND_METHOD_NAMES = {
@@ -822,7 +825,9 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 				return {
 					...baseParams,
 					branches: 'All',
-					type: 'codon',
+					// What datareader read the file as. BGM was fixed to codon data, which is what made it
+					// refuse everything else. The code itself travels as baseParams.genetic_code.
+					type: hyphyDataTypeArg(dataTypeFromFileInfo(get(fileMetricsStore)?.FILE_INFO)),
 					steps: config.steps || 10000,
 					burn_in: config.burnIn ?? 1000,
 					samples: config.samples || 100,

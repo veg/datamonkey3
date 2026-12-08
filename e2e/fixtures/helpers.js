@@ -274,3 +274,12 @@ export async function seedCompletedAnalysis(
 		return analysisId;
 	}, { resultJson, method, storedMethod, fileName, dbName: DB_NAME, dbVersion: DB_VERSION });
 }
+
+// Alignments that exercise the data type selector. Real sequences from HyPhy's own test suite:
+// carnivore mitochondrial genomes (TGA is in frame, tryptophan in the vertebrate mt code) and CD2
+// proteins. See src/test/data-type.test.js.
+export const DATA_TYPE_FILES = {
+	mitochondrial: path.resolve('src/test-data/mtdna-8seq-600nt.fasta'),
+	offFrame: path.resolve('src/test-data/mtdna-8seq-601nt.fasta'),
+	protein: path.resolve('src/test-data/cd2-protein.fasta')
+};
