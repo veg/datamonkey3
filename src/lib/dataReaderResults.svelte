@@ -93,6 +93,13 @@
 		</div>
 
 		{#if isOpen}
+			{#if fileMetricsJSON.engineFree}
+				<p class="mb-3 max-w-lg text-xs text-amber-700" data-testid="engine-free-notice">
+					This alignment was checked in your browser without the HyPhy engine. The checks are the
+					same ones HyPhy would make for alignment shape and stop codons, and the starting tree is a
+					quick neighbor-joining tree. Server runs will validate the file again.
+				</p>
+			{/if}
 			<!-- Compact Metrics Grid -->
 			<div class="grid grid-cols-2 gap-x-8 gap-y-2 text-sm mb-6 max-w-lg">
 				<div class="flex justify-between">

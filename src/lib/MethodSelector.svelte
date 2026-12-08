@@ -3,6 +3,7 @@
 	import { createEventDispatcher, onMount } from 'svelte';
 	import { backendConnectivity } from '../stores/backendConnectivity.js';
 	import { analysisConfig } from '../stores/analysisConfig.js';
+	import { engineStatus } from '../stores/engine.js';
 	import { METHOD_ADVANCED_OPTIONS } from './config/methodAdvancedOptions.js';
 	import { fileMetricsStore } from '../stores/fileInfo';
 	import { treeStore } from '../stores/tree';
@@ -162,6 +163,11 @@
 	let geneticCode = 'Universal';
 	let geneticCodeId = 0; // For matching HyPhy numeric codes
 	let executionMode = 'local'; // 'local' or 'backend'
+	// Local execution needs the in-browser HyPhy engine, except for AxoMEME, which scores with its
+	// own ONNX runtime. When the engine failed to load, Local is switched off for the rest and the
+	// default moves to the backend.
+	$: engineUnavailable = $engineStatus.status === 'unavailable';
+	$: localAvailable = !engineUnavailable || selectedMethod?.toLowerCase() === 'axomeme';
 	// Has the user touched the execution-mode radios for the method+file currently on screen? The
 	// advice below may move the radio, but only until someone disagrees with it: an estimate is a
 	// curve fitted at R² ≈ 0.63, a click is a decision, and the decision wins.
@@ -200,6 +206,8 @@
 	//     started now would submit the user's original blob — the alignment they just edited away.
 	$: revalidatingThisFile =
 		Boolean($revalidatingFileId) && $revalidatingFileId === $currentFile?.id;
+	// Backend selected and unreachable, with no local engine to fall back on: nothing could run.
+	$: noRunPath = executionMode === 'backend' && !$backendConnectivity.isConnected;
 	$: runBlockedReason = revalidatingThisFile
 		? 'Re-checking your edited alignment…'
 		: sameMethodRunning
@@ -385,8 +393,14 @@
 	// Safety rail, and it fixes something older than the advice: pick Backend, lose the socket, and
 	// the radio greys out while executionMode stays 'backend' — the run then throws "Backend server is
 	// not connected" (AnalyzeTab.svelte:215-217) with a disabled radio still claiming to be selected.
-	$: if (!$backendConnectivity.isConnected && executionMode === 'backend') {
+	$: if (!$backendConnectivity.isConnected && executionMode === 'backend' && localAvailable) {
 		executionMode = 'local';
+	}
+	// The mirror rail: with no local engine, Local must not stay selected. This runs after the one
+	// above on purpose, so with neither engine nor server the radio rests on Backend, where the
+	// "Server unavailable" message and the disabled Run button explain what is wrong.
+	$: if (!localAvailable && executionMode !== 'backend') {
+		executionMode = 'backend';
 	}
 	// Only true while the recommendation is actually in force. The advice sentence itself never claims
 	// which radio is selected, because the user may have clicked Local a second ago.
@@ -754,6 +768,7 @@
 							bind:group={executionMode}
 							value="local"
 							class="execution-mode-radio"
+							disabled={!localAvailable}
 							on:change={() => (executionModeTouched = true)}
 						/>
 						<div class="execution-mode-content">
@@ -762,9 +777,13 @@
 							     measured and disagreed with. Where there is a fitted equation, say the number;
 							     where there is not, say the consequence, which is true either way. -->
 							<div class="execution-mode-desc">
-								{advice.local
-									? `${advice.local.description} in this tab`
-									: 'Runs in this tab — it must stay open'}
+								{#if !localAvailable}
+									Unavailable: the in-browser engine did not load
+								{:else}
+									{advice.local
+										? `${advice.local.description} in this tab`
+										: 'Runs in this tab — it must stay open'}
+								{/if}
 							</div>
 						</div>
 					</label>
@@ -791,6 +810,12 @@
 						</div>
 					</label>
 				</div>
+				{#if !localAvailable}
+					<p class="execution-mode-advice" data-testid="local-unavailable-notice">
+						Local execution is off: {$engineStatus.reason}
+						{#if $backendConnectivity.isConnected}Runs go to the backend server.{/if}
+					</p>
+				{/if}
 				{#if $backendConnectivity.isConnected && advice.advice}
 					<p class="execution-mode-advice" data-testid="execution-mode-advice">
 						{advice.advice}{#if autoSelectedBackend}
@@ -804,7 +829,14 @@
 						     competing box next to it. The two branches are mutually exclusive, so the testid
 						     stays unique on the page. -->
 						<div class="warning-lines">
-							<span>Server temporarily unavailable. Please use Local mode.</span>
+							{#if localAvailable}
+								<span>Server temporarily unavailable. Please use Local mode.</span>
+							{:else}
+								<span data-testid="no-run-path"
+									>Server temporarily unavailable, and Local execution is unavailable too. You can
+									keep working with your data and run once the server is back.</span
+								>
+							{/if}
 							{#if advice.advice}
 								<p class="execution-mode-advice" data-testid="execution-mode-advice">
 									{advice.advice}
@@ -1089,9 +1121,11 @@
 					!currentMethod?.info.supported ||
 					isSubmitting ||
 					Boolean(runBlockedReason) ||
+					noRunPath ||
 					!relaxBranchesValid ||
 					!contrastFelBranchesValid}
-				title={runBlockedReason ?? ''}
+				title={runBlockedReason ??
+					(noRunPath ? 'The backend server is unreachable and Local execution is unavailable' : '')}
 				data-testid="run-analysis-btn"
 			>
 				{#if isSubmitting}

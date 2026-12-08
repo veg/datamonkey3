@@ -5,6 +5,12 @@
 	import { page } from '$app/stores';
 	import { aioliStore } from '../stores/aioli';
 	import {
+		markEngineReady,
+		markEngineUnavailable,
+		webAssemblySupported
+	} from '../stores/engine.js';
+	import { readAlignmentWithoutEngine } from '../lib/utils/engineFreeReader.js';
+	import {
 		alignmentFileStore,
 		fileMetricsStore,
 		persistentFileStore,
@@ -71,7 +77,8 @@
 	// Engine-load state. The HyPhy WASM engine is a ~6.4 MB download and the whole app is replaced by
 	// a spinner until it lands. Previously nothing caught a failure, so a mangled .wasm MIME type, a
 	// dropped connection or a partial cache all produced the same spinner that never ended, with no
-	// text to search for and no reason to retry. See issue #190.
+	// text to search for and no reason to retry. See issue #190. A failure now shows a notice above the
+	// normal page and turns off Local execution only (see stores/engine.js).
 	let engineError = null;
 	let engineSlow = false;
 	let engineWatchdog = null;
@@ -260,6 +267,15 @@
 
 			if (!command) {
 				hyphyOut = `Error: Method ${methodName} is not implemented yet`;
+				return;
+			}
+
+			if (!cliObj) {
+				hyphyOut =
+					'Error: Local execution needs the in-browser engine, which is not available. Run this analysis on the backend server instead.';
+				toastStore.error(
+					'Local execution is unavailable because the in-browser engine did not load. Choose Backend Server.'
+				);
 				return;
 			}
 
@@ -572,6 +588,14 @@
 		engineSlow = false;
 		clearTimeout(engineWatchdog);
 
+		if (!webAssemblySupported()) {
+			engineError = new Error('This browser does not support WebAssembly.');
+			markEngineUnavailable(
+				'This browser does not support WebAssembly, which the in-browser engine needs.'
+			);
+			return false;
+		}
+
 		// The download continues; this only stops the user staring at an unlabelled spinner with no
 		// idea whether anything is still happening.
 		engineWatchdog = setTimeout(() => {
@@ -596,9 +620,16 @@
 			// Get HyPhy version
 			result = await cliObj.exec('hyphy --version');
 			hyphyOut = result.stdout;
+			markEngineReady();
 			return true;
 		} catch (err) {
 			engineError = err instanceof Error ? err : new Error(String(err));
+			// A half-built instance must not be mistaken for a working engine by the datareader.
+			cliObj = undefined;
+			aioliStore.set(null);
+			markEngineUnavailable(
+				"The in-browser analysis engine could not be downloaded. Some networks block or rewrite .wasm files, so analyses can't run in this browser."
+			);
 			console.error('Failed to load the HyPhy WASM engine:', err);
 			return false;
 		} finally {
@@ -626,12 +657,9 @@
 	}
 
 	onMount(async () => {
-		const engineReady = await initHyphyEngine();
-		if (!engineReady) {
-			// Show the error card rather than the spinner. Nothing below can work without the engine.
-			loading = false;
-			return;
-		}
+		// A failed engine disables Local execution and the HyPhy datareader only. Upload, method
+		// choice and backend submission do not need it, so the rest of startup runs regardless.
+		await initHyphyEngine();
 
 		// Load any previously saved files from browser storage
 		if (browser) {
@@ -954,154 +982,167 @@
 				}
 			}
 
-			let inputFiles = await cliObj.mount([
-				{ name: 'user.nex', data: fileText },
-				{ name: 'datareader.bf', data: dataReader },
-				{ name: 'HyPhyGlobals.ibf', data: HyPhyGlobals },
-				{ name: 'chooseGeneticCode.def', data: chooseGeneticCode },
-				{ name: 'ReadDelimitedFiles.bf', data: ReadDelimitedFiles },
-				{ name: 'TreeTools.ibf', data: TreeTools },
-				{ name: 'NJ.bf', data: NJ },
-				{ name: 'PartitionReader.ibf', data: PartitionReader },
-				{ name: 'GrabBag.bf', data: GrabBag }
-			]);
+			if (!cliObj) {
+				// The HyPhy engine did not load (blocked download, no WebAssembly). Read the alignment in
+				// JavaScript instead, so the file can still be validated and sent to the backend.
+				currentStage = 'exec';
+				analysisStore.updateAnalysisProgressById(
+					analysisId,
+					'running',
+					40,
+					'Checking the alignment in your browser...'
+				);
+				fileMetricsJSON = readAlignmentWithoutEngine(fileText);
+			} else {
+				let inputFiles = await cliObj.mount([
+					{ name: 'user.nex', data: fileText },
+					{ name: 'datareader.bf', data: dataReader },
+					{ name: 'HyPhyGlobals.ibf', data: HyPhyGlobals },
+					{ name: 'chooseGeneticCode.def', data: chooseGeneticCode },
+					{ name: 'ReadDelimitedFiles.bf', data: ReadDelimitedFiles },
+					{ name: 'TreeTools.ibf', data: TreeTools },
+					{ name: 'NJ.bf', data: NJ },
+					{ name: 'PartitionReader.ibf', data: PartitionReader },
+					{ name: 'GrabBag.bf', data: GrabBag }
+				]);
 
-			// Run the datareader analysis
-			analysisStore.updateAnalysisProgressById(
-				analysisId,
-				'running',
-				40,
-				'Analyzing file structure...'
-			);
-			currentStage = 'exec';
-			// argv-array form: Aioli only splits on spaces when the second argument is null.
-			// The datareader takes no arguments with spaces today, but the array form is what a
-			// future `--code <name>` (see UX item 1.2) would need, and it costs nothing now.
-			result = await cliObj.exec('hyphy', ['LIBPATH=/res/', inputFiles[1]]);
-			hyphyOut = await result.stdout;
+				// Run the datareader analysis
+				analysisStore.updateAnalysisProgressById(
+					analysisId,
+					'running',
+					40,
+					'Analyzing file structure...'
+				);
+				currentStage = 'exec';
+				// argv-array form: Aioli only splits on spaces when the second argument is null.
+				// The datareader takes no arguments with spaces today, but the array form is what a
+				// future `--code <name>` (see UX item 1.2) would need, and it costs nothing now.
+				result = await cliObj.exec('hyphy', ['LIBPATH=/res/', inputFiles[1]]);
+				hyphyOut = await result.stdout;
 
-			// Extract meaningful error from HyPhy stdout for better error reporting
-			let hyphyError = null;
-			if (hyphyOut) {
-				const lines = hyphyOut.split('\n').filter((l) => l.trim());
-				const errorPatterns = [
-					/Expected \d+ sites?, but found \d+/,
-					/stop codons? found/i,
-					/not a valid/i,
-					/divisible by 3/i,
-					/at least 3 unique sequences/i,
-					/too large/i
-				];
-				for (const line of lines) {
-					if (errorPatterns.some((p) => p.test(line))) {
-						hyphyError = line.trim();
-						break;
+				// Extract meaningful error from HyPhy stdout for better error reporting
+				let hyphyError = null;
+				if (hyphyOut) {
+					const lines = hyphyOut.split('\n').filter((l) => l.trim());
+					const errorPatterns = [
+						/Expected \d+ sites?, but found \d+/,
+						/stop codons? found/i,
+						/not a valid/i,
+						/divisible by 3/i,
+						/at least 3 unique sequences/i,
+						/too large/i
+					];
+					for (const line of lines) {
+						if (errorPatterns.some((p) => p.test(line))) {
+							hyphyError = line.trim();
+							break;
+						}
+					}
+					if (!hyphyError) {
+						const errorLine = lines.find((l) => /^Error:/i.test(l.trim()));
+						if (errorLine) {
+							hyphyError = errorLine.trim().replace(/^Error:\s*/i, '');
+						}
 					}
 				}
-				if (!hyphyError) {
-					const errorLine = lines.find((l) => /^Error:/i.test(l.trim()));
-					if (errorLine) {
-						hyphyError = errorLine.trim().replace(/^Error:\s*/i, '');
+
+				// Check for tree-related messages in datareader output (not an error, just informational)
+				const hasTreeParsingMessage =
+					hyphyOut.includes('Illegal right hand side in call to Topology') ||
+					hyphyOut.includes('tree string is invalid') ||
+					hyphyOut.includes('Newick tree spec');
+
+				if (hasTreeParsingMessage) {
+					console.log('ℹ️ No valid tree found in file - will use inferred NJ tree');
+				}
+
+				// Log any error-like messages for debugging (but don't fail)
+				if (hyphyOut.includes('Error') || hyphyOut.includes('error')) {
+					const errorLines = hyphyOut
+						.split('\n')
+						.filter((line) => line.toLowerCase().includes('error'));
+					if (errorLines.length > 0) {
+						console.warn('HyPhy datareader messages:', errorLines);
 					}
 				}
-			}
 
-			// Check for tree-related messages in datareader output (not an error, just informational)
-			const hasTreeParsingMessage =
-				hyphyOut.includes('Illegal right hand side in call to Topology') ||
-				hyphyOut.includes('tree string is invalid') ||
-				hyphyOut.includes('Newick tree spec');
+				// Process results
+				analysisStore.updateAnalysisProgressById(
+					analysisId,
+					'processing',
+					80,
+					'Processing file information...'
+				);
 
-			if (hasTreeParsingMessage) {
-				console.log('ℹ️ No valid tree found in file - will use inferred NJ tree');
-			}
-
-			// Log any error-like messages for debugging (but don't fail)
-			if (hyphyOut.includes('Error') || hyphyOut.includes('error')) {
-				const errorLines = hyphyOut
-					.split('\n')
-					.filter((line) => line.toLowerCase().includes('error'));
-				if (errorLines.length > 0) {
-					console.warn('HyPhy datareader messages:', errorLines);
+				let jsonBlob;
+				try {
+					currentStage = 'download';
+					jsonBlob = await cliObj.download('/shared/data/results.json');
+				} catch (downloadError) {
+					console.error('Failed to download results.json:', downloadError);
+					throw new Error(
+						hyphyError ||
+							'File analysis failed. The file may be in an unsupported format or contain invalid data.'
+					);
 				}
-			}
+				const response = await fetch(jsonBlob);
+				const blob = await response.blob();
+				jsonOut = await blob.text();
 
-			// Process results
-			analysisStore.updateAnalysisProgressById(
-				analysisId,
-				'processing',
-				80,
-				'Processing file information...'
-			);
+				// Validate that we got JSON, not an error page
+				if (jsonOut.trim().startsWith('<!') || jsonOut.trim().startsWith('<html')) {
+					console.error('Received HTML instead of JSON:', jsonOut.substring(0, 200));
+					throw new Error(
+						hyphyError ||
+							'File analysis failed. Please check that your file is a valid FASTA or NEXUS alignment.'
+					);
+				}
 
-			let jsonBlob;
-			try {
-				currentStage = 'download';
-				jsonBlob = await cliObj.download('/shared/data/results.json');
-			} catch (downloadError) {
-				console.error('Failed to download results.json:', downloadError);
-				throw new Error(
-					hyphyError ||
-						'File analysis failed. The file may be in an unsupported format or contain invalid data.'
-				);
-			}
-			const response = await fetch(jsonBlob);
-			const blob = await response.blob();
-			jsonOut = await blob.text();
+				try {
+					currentStage = 'parse';
+					fileMetricsJSON = JSON.parse(jsonOut);
+				} catch (parseError) {
+					console.error(
+						'Failed to parse results JSON:',
+						parseError,
+						'Content:',
+						jsonOut.substring(0, 500)
+					);
+					throw new Error(
+						hyphyError ||
+							'File analysis produced invalid results. Please ensure your file is a valid sequence alignment.'
+					);
+				}
 
-			// Validate that we got JSON, not an error page
-			if (jsonOut.trim().startsWith('<!') || jsonOut.trim().startsWith('<html')) {
-				console.error('Received HTML instead of JSON:', jsonOut.substring(0, 200));
-				throw new Error(
-					hyphyError ||
-						'File analysis failed. Please check that your file is a valid FASTA or NEXUS alignment.'
-				);
-			}
+				// If datareader returned an error in JSON, surface it
+				if (fileMetricsJSON?.error) {
+					currentStage = 'datareader-error';
+					fileMetricsStore.set(fileMetricsJSON);
+					// Clean up legacy references to "detailed report below" from datareader.bf
+					const cleanedError = fileMetricsJSON.error.replace(/\s*\(detailed report below\)/gi, '');
+					throw new Error(cleanedError);
+				}
 
-			try {
-				currentStage = 'parse';
-				fileMetricsJSON = JSON.parse(jsonOut);
-			} catch (parseError) {
-				console.error(
-					'Failed to parse results JSON:',
-					parseError,
-					'Content:',
-					jsonOut.substring(0, 500)
-				);
-				throw new Error(
-					hyphyError ||
-						'File analysis produced invalid results. Please ensure your file is a valid sequence alignment.'
-				);
-			}
-
-			// If datareader returned an error in JSON, surface it
-			if (fileMetricsJSON?.error) {
-				currentStage = 'datareader-error';
-				fileMetricsStore.set(fileMetricsJSON);
-				// Clean up legacy references to "detailed report below" from datareader.bf
-				const cleanedError = fileMetricsJSON.error.replace(/\s*\(detailed report below\)/gi, '');
-				throw new Error(cleanedError);
-			}
-
-			// Datareader.bf always emits a canonical FASTA alongside its JSON so the
-			// JS layer can submit a known format downstream regardless of what the
-			// user uploaded (PHYLIP, MEGA, CLUSTAL, NEXUS, FASTA). Download and
-			// attach it to fileMetricsJSON so it survives IndexedDB caching.
-			try {
-				const fastaBlobPath = await cliObj.download('/shared/data/user.fasta');
-				if (fastaBlobPath && typeof fastaBlobPath === 'string') {
-					const fastaResponse = await fetch(fastaBlobPath);
-					const fastaBlob = await fastaResponse.blob();
-					const canonicalFasta = await fastaBlob.text();
-					const trimmed = canonicalFasta?.trim().toLowerCase() ?? '';
-					if (canonicalFasta && !trimmed.startsWith('<!') && !trimmed.startsWith('<html')) {
-						fileMetricsJSON.canonicalFasta = canonicalFasta;
+				// Datareader.bf always emits a canonical FASTA alongside its JSON so the
+				// JS layer can submit a known format downstream regardless of what the
+				// user uploaded (PHYLIP, MEGA, CLUSTAL, NEXUS, FASTA). Download and
+				// attach it to fileMetricsJSON so it survives IndexedDB caching.
+				try {
+					const fastaBlobPath = await cliObj.download('/shared/data/user.fasta');
+					if (fastaBlobPath && typeof fastaBlobPath === 'string') {
+						const fastaResponse = await fetch(fastaBlobPath);
+						const fastaBlob = await fastaResponse.blob();
+						const canonicalFasta = await fastaBlob.text();
+						const trimmed = canonicalFasta?.trim().toLowerCase() ?? '';
+						if (canonicalFasta && !trimmed.startsWith('<!') && !trimmed.startsWith('<html')) {
+							fileMetricsJSON.canonicalFasta = canonicalFasta;
+						}
 					}
+				} catch (canonicalErr) {
+					// Non-fatal: older cached files or a failed write just means downstream
+					// code falls back to reading the user's original blob.
+					console.warn('Failed to read canonical FASTA from datareader output:', canonicalErr);
 				}
-			} catch (canonicalErr) {
-				// Non-fatal: older cached files or a failed write just means downstream
-				// code falls back to reading the user's original blob.
-				console.warn('Failed to read canonical FASTA from datareader output:', canonicalErr);
 			}
 
 			// Set the file and its metrics in the store
@@ -1481,41 +1522,6 @@
 				</p>
 			{/if}
 		</div>
-	{:else if engineError}
-		<div class="flex h-screen flex-col items-center justify-center px-4">
-			<div class="max-w-lg rounded-lg border border-red-200 bg-red-50 p-6 text-center">
-				<h2 class="mb-2 text-lg font-semibold text-red-800">
-					Couldn't load the HyPhy analysis engine
-				</h2>
-				<p class="mb-4 text-sm text-red-700">
-					The engine is a 6.4 MB download that runs the analyses in your browser. Check your
-					connection, and note that some institutional networks block or rewrite <code
-						class="rounded bg-red-100 px-1">.wasm</code
-					> files.
-				</p>
-				<p
-					class="mb-4 break-words rounded bg-white/70 p-2 text-left font-mono text-xs text-red-900"
-				>
-					{engineError.message}
-				</p>
-				<div class="flex flex-wrap justify-center gap-3">
-					<button
-						class="rounded bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
-						onclick={() => retryEngineLoad()}
-					>
-						Try again
-					</button>
-					<!-- Second path on purpose: a partial or corrupted cached copy reproduces the same
-					     failure, and a plain retry would fetch the same bad bytes. -->
-					<button
-						class="rounded border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
-						onclick={() => retryEngineLoad({ clearCache: true })}
-					>
-						Clear cached engine and retry
-					</button>
-				</div>
-			</div>
-		</div>
 	{:else}
 		<div class="pb-6 sm:pb-premium-xl">
 			<h1
@@ -1525,6 +1531,42 @@
 			</h1>
 
 			<WalrusCard />
+
+			{#if engineError}
+				<!-- The engine only powers Local execution and the HyPhy file reader. Everything else, the
+				     backend included, works without it, so this is a notice and not a replacement page. -->
+				<div
+					class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+					role="status"
+					data-testid="engine-unavailable-notice"
+				>
+					<p class="font-semibold">Local execution is unavailable</p>
+					<p class="mt-1">
+						The HyPhy analysis engine that runs analyses in your browser could not be loaded. You
+						can still upload and check alignments and run every method on the backend server. Some
+						institutional networks block or rewrite <code class="rounded bg-amber-100 px-1"
+							>.wasm</code
+						> files, and a few browsers have no WebAssembly support.
+					</p>
+					<p class="mt-2 break-words rounded bg-white/70 p-2 font-mono text-xs">
+						{engineError.message}
+					</p>
+					<div class="mt-3 flex flex-wrap gap-3">
+						<button
+							class="rounded bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
+							onclick={() => retryEngineLoad()}
+						>
+							Try again
+						</button>
+						<button
+							class="rounded border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
+							onclick={() => retryEngineLoad({ clearCache: true })}
+						>
+							Clear cached engine and retry
+						</button>
+					</div>
+				</div>
+			{/if}
 
 			<!-- PRIME Feature Card -->
 			{#if !primeCardDismissed}
