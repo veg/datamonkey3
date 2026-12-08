@@ -74,6 +74,15 @@ describe('data type detection', () => {
 		expect(detectAlphabet(PROTEIN)).toBe('protein');
 	});
 
+	it('is not fooled by a Newick tree appended after the last sequence', () => {
+		// The parser reads that tree as part of the last sequence; its taxon names are letters
+		// outside ACGTUN. Real file from the demo set.
+		const withTree = readFileSync('static/test-data/CD2-slim.fna', 'utf8');
+		expect(withTree).toMatch(/\(.*:\d/);
+		expect(detectAlphabet(withTree)).toBe('nucleotide');
+		expect(resolveUploadSpec(withTree, { dataType: 'auto' }).dataType).toBe('codon');
+	});
+
 	it('declines formats the JS parser does not read, and empty input', () => {
 		expect(detectAlphabet(' 2 9\nSeq1      ATGAAACCC\nSeq2      ATGAAAGGG')).toBeNull();
 		expect(detectAlphabet('')).toBeNull();

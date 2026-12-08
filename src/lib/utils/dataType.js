@@ -99,11 +99,16 @@ export function datareaderParams(genCodeID) {
 /**
  * Classify an alignment as nucleotide or protein from its residues.
  *
- * Gaps and missing-data marks are ignored. A file counts as nucleotide when at least 90% of what is
- * left is A, C, G, T, U or N: a protein alignment sits near 25% on that measure, so the threshold
- * has a wide margin on both sides. Returns null for a format the JS parser does not read (PHYLIP,
- * MEGA, CLUSTAL) or an alignment with no residues, because guessing there would be worse than
- * letting HyPhy answer.
+ * Each sequence votes. A sequence is nucleotide when at least 90% of its residues (gaps, missing
+ * data and anything that is not a letter ignored) are A, C, G, T, U or N; a protein sits near 25%
+ * on that measure, so the threshold has a wide margin on both sides. The alignment is whatever most
+ * sequences are. Voting per sequence rather than pooling residues matters because a FASTA file
+ * may carry a Newick tree after the last sequence (static/test-data/CD2-slim.fna does), which the
+ * parser reads as part of that sequence: pooled, its taxon names tip a nucleotide alignment into
+ * "protein"; as one vote among many it changes nothing.
+ *
+ * Returns null for a format the JS parser does not read (PHYLIP, MEGA, CLUSTAL) or an alignment
+ * with no residues, because guessing there would be worse than letting HyPhy answer.
  *
  * @param {string} content raw alignment text
  * @returns {'nucleotide'|'protein'|null}
@@ -116,17 +121,19 @@ export function detectAlphabet(content) {
 	} catch {
 		return null;
 	}
-	let nucleotide = 0;
-	let total = 0;
+	let nucleotideVotes = 0;
+	let proteinVotes = 0;
 	for (const { sequence } of sequences) {
-		for (const ch of String(sequence ?? '').toUpperCase()) {
-			if ('-.?~* '.includes(ch)) continue;
-			total += 1;
-			if ('ACGTUN'.includes(ch)) nucleotide += 1;
-		}
+		const residues = String(sequence ?? '')
+			.toUpperCase()
+			.replace(/[^A-Z]/g, '');
+		if (residues.length === 0) continue;
+		const nucleotide = [...residues].filter((ch) => 'ACGTUN'.includes(ch)).length;
+		if (nucleotide / residues.length >= 0.9) nucleotideVotes += 1;
+		else proteinVotes += 1;
 	}
-	if (total === 0) return null;
-	return nucleotide / total >= 0.9 ? 'nucleotide' : 'protein';
+	if (nucleotideVotes + proteinVotes === 0) return null;
+	return nucleotideVotes >= proteinVotes ? 'nucleotide' : 'protein';
 }
 
 /**
