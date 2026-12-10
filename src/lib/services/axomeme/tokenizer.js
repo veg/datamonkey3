@@ -44,11 +44,10 @@ export const CODON_TO_IDX = new Map(CODON_LIST.map((c, i) => [c, i]));
  * Derived from the codon table rather than transcribed, for the same reason as CODON_LIST. The four
  * blocks below are the standard code's structure; every codon is covered, so there is no default.
  *
- * ONE THING WORTH FLAGGING UPSTREAM: this is the UNIVERSAL code, hard-coded. DM3 lets a user pick a
- * genetic code (mitochondrial, mycoplasma, several others) and HyPhy honours that choice, so an
- * AxoMEME prediction on a non-universal alignment translates codons the user did not ask for. That
- * is a model-side limitation, not something this file can fix — recorded here so it is not
- * rediscovered as a mystery.
+ * THIS IS THE UNIVERSAL CODE, hard-coded, and the model was trained on Universal-code data. DM3
+ * therefore makes AxoMEME unavailable for a file read under any other genetic code
+ * (utils/dataType.js methodDataTypeIssue, enforced in the method chooser, BaseAnalysisRunner and
+ * AxomemeAnalysisRunner); translating such a file here would score codons the user did not ask for.
  */
 export const GENETIC_CODE = (() => {
 	// TCAG-ordered amino acids, one per codon, in the same order CODON_LIST generates.

@@ -10,6 +10,7 @@
  */
 
 import { parseAlignment, isJSParseableFormat } from './fastaValidation.js';
+import { GENETIC_CODES } from '../config/geneticCodes.js';
 
 export const DATA_TYPES = /** @type {const} */ (['codon', 'nucleotide', 'protein']);
 
@@ -39,6 +40,14 @@ const METHOD_DATA_TYPES = {
 	fade: ['protein']
 };
 
+/**
+ * Methods that only make sense under the Universal genetic code. AxoMEME's tokenizer carries the
+ * standard table as a literal (services/axomeme/tokenizer.js) and the network was trained on
+ * Universal-code alignments, so a mitochondrial or ciliate alignment would be translated and
+ * scored under codons the file does not use, with no error.
+ */
+const UNIVERSAL_CODE_ONLY = new Set(['axomeme']);
+
 /** @param {string} method */
 export function dataTypesForMethod(method) {
 	return METHOD_DATA_TYPES[String(method ?? '').toLowerCase()] ?? ['codon'];
@@ -50,10 +59,27 @@ export function dataTypesForMethod(method) {
  *
  * @param {string} method
  * @param {'codon'|'nucleotide'|'protein'|null|undefined} dataType
+ * @param {number|string|null} [geneticCodeId] the code the file was read under (FILE_INFO.gencodeid);
+ *   only consulted for codon data and for methods that are tied to the Universal code
  * @returns {string|null}
  */
-export function methodDataTypeIssue(method, dataType) {
+export function methodDataTypeIssue(method, dataType, geneticCodeId = null) {
 	if (!method || !dataType) return null;
+	if (
+		UNIVERSAL_CODE_ONLY.has(String(method).toLowerCase()) &&
+		dataType === 'codon' &&
+		geneticCodeId !== null &&
+		geneticCodeId !== undefined &&
+		Number(geneticCodeId) > 0
+	) {
+		const entry = GENETIC_CODES.find((c) => c.id === Number(geneticCodeId));
+		const codeName = entry ? entry.label : `genetic code ${Number(geneticCodeId)}`;
+		return (
+			`${String(method).toUpperCase()} is only available for the Universal genetic code. ` +
+			`Its model was trained on Universal-code alignments and reads the standard codon table, ` +
+			`and this file was read as ${codeName}. Run MEME instead, or re-read the file under the Universal code.`
+		);
+	}
 	const accepted = dataTypesForMethod(method);
 	if (accepted.includes(dataType)) return null;
 	const name = String(method).toUpperCase();

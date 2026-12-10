@@ -43,6 +43,9 @@ test.describe('Data types at upload', () => {
 		expect(await goToAnalyzeTab(page)).toBe(true);
 		expect(await optionDisabled(page, 'FEL')).toBe(false);
 		expect(await optionDisabled(page, 'FADE')).toBe(true);
+		// AxoMEME's tokenizer and model are Universal-code only, so it is closed for this file.
+		expect(await optionDisabled(page, 'AxoMEME')).toBe(true);
+		expect(await optionDisabled(page, 'MEME')).toBe(false);
 		await page.locator('[data-testid="method-dropdown"]').selectOption('FEL');
 		await expect(page.locator('select.option-select').first()).toHaveValue('Vertebrate-mtDNA');
 	});

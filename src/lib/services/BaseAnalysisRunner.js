@@ -294,7 +294,12 @@ export class BaseAnalysisRunner {
 		// A file datareader read as protein or non-coding nucleotide has no codons to check, and a
 		// method that cannot take that data type is refused here rather than failing inside HyPhy.
 		const dataType = dataTypeFromFileInfo(get(fileMetricsStore)?.FILE_INFO);
-		const dataTypeIssue = methodDataTypeIssue(method, dataType);
+		const fileInfo = get(fileMetricsStore)?.FILE_INFO;
+		const dataTypeIssue = methodDataTypeIssue(
+			method,
+			dataType,
+			fileInfo ? Number(fileInfo.gencodeid ?? 0) : null
+		);
 		if (dataTypeIssue) {
 			throw new Error(dataTypeIssue);
 		}
