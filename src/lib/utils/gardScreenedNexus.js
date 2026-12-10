@@ -14,6 +14,12 @@ import { parseAlignment } from './fastaValidation.js';
 
 const BARE_NAME = /^[A-Za-z0-9_.-]+$/;
 
+/** A taxon name as written in the alignment, without the NEXUS quoting around it. */
+function plainName(header) {
+	const quoted = header.match(/^'(.*)'$/s);
+	return quoted ? quoted[1].replace(/''/g, "'") : header;
+}
+
 /** Quote a taxon name for NEXUS only when it needs it. */
 function nexusName(name) {
 	return BARE_NAME.test(name) ? name : `'${name.replace(/'/g, "''")}'`;
@@ -79,6 +85,11 @@ export function gardFragments(result) {
 	return fragments;
 }
 
+/** Number of breakpoints in a GARD result (0 when it found none or is not a GARD result). */
+export function gardBreakpointCount(result) {
+	return Math.max(0, gardFragments(result).length - 1);
+}
+
 /**
  * Check that a GARD result and an alignment describe the same data.
  * Returns an error message, or null when they agree.
@@ -122,10 +133,10 @@ export function buildScreenedNexus(alignmentText, result) {
 	const problem = checkGardAlignment(result, sequences);
 	if (problem) throw new Error(problem);
 
-	const fragments = gardFragments(result);
-	const names = sequences.map((s) => nexusName(s.header));
-	const width = Math.max(...names.map((n) => n.length));
 	const nSites = sequences[0].sequence.length;
+	const fragments = gardFragments(result);
+	const names = sequences.map((s) => nexusName(plainName(s.header)));
+	const width = Math.max(...names.map((n) => n.length));
 
 	const lines = [];
 	lines.push('#NEXUS', '');
