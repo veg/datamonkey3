@@ -163,3 +163,19 @@ describe('neighborJoining', () => {
 		expect(nj).toMatch(/B:2\.0/);
 	});
 });
+
+describe('a multi-partition NEXUS read without the engine', () => {
+	// Without HyPhy the partitions cannot be read; the record has to say so rather than look like a
+	// one-partition file by accident.
+	const screened = read('../test-data/cd2-gard-screened.nex');
+
+	it('is read as one partition and records how many it ignored', () => {
+		const rec = readAlignmentWithoutEngine(screened);
+		expect(rec.FILE_INFO.partitions).toBe(1);
+		expect(rec.ignoredPartitions).toBe(3);
+	});
+
+	it('does not flag an ordinary alignment', () => {
+		expect(readAlignmentWithoutEngine(cd2).ignoredPartitions).toBeUndefined();
+	});
+});

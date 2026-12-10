@@ -17,6 +17,15 @@
 	import wasmAnalysisRunner from './services/WasmAnalysisRunner.js';
 	import { ChevronDown, TreeDeciduous } from '$lib/icons';
 	import { trackEvent } from './utils/analytics.js';
+	import {
+		PARTITION_TREE_SOURCE,
+		PARTITION_AWARE_METHODS,
+		partitionCount,
+		isPartitioned,
+		hasPerPartitionTrees,
+		isNexusText,
+		planPartitionedRun
+	} from './utils/partitions.js';
 
 	// Wrap toggleStdOut to add analytics
 	function handleToggleStdOut() {
@@ -115,6 +124,49 @@
 		}
 
 		return result;
+	}
+
+	/**
+	 * Inputs for a run on a multi-partition file.
+	 *
+	 * canonicalFasta is one concatenated alignment and has lost the partitions, so a method that
+	 * takes partitions (FEL, MEME, SLAC, FUBAR, BUSTED, RELAX, PRIME) is handed the original NEXUS
+	 * instead. With the file's own trees selected (browser runs) no tree argument is sent at all, and
+	 * HyPhy reads one tree per partition from the TREES block. Every other method keeps the
+	 * concatenated alignment and a single tree, and the user is told the partitions were not used.
+	 *
+	 * @returns {Promise<{fastaData: string, treeData: string, inputOptions: object}>}
+	 */
+	async function preparePartitionedInput(method, config, fastaData, treeData) {
+		const unchanged = { fastaData, treeData, inputOptions: {} };
+		if (!isPartitioned($fileMetricsStore)) return unchanged;
+
+		const count = partitionCount($fileMetricsStore);
+		if (!PARTITION_AWARE_METHODS.has(method.toLowerCase())) {
+			toastStore.warning(
+				`${method.toUpperCase()} analyses one partition at a time. The ${count} partitions in this file are joined and run as one alignment with a single tree.`,
+				{ duration: 8000 }
+			);
+			return unchanged;
+		}
+
+		const plan = planPartitionedRun({
+			fileMetrics: $fileMetricsStore,
+			method,
+			executionMode: config.executionMode,
+			treeSource: selectedTreeSource,
+			hasCustomTree: config.branchesToTest === 'Interactive' && !!config.interactiveTree
+		});
+		const stored = await persistentFileStore.getFile($currentFile.id);
+		const nexus = stored ? await stored.text() : '';
+		if (!plan || !isNexusText(nexus)) return unchanged;
+
+		toastStore.info(plan.reason, { duration: 6000 });
+		return {
+			fastaData: nexus,
+			treeData: plan.useFileTrees ? '' : treeData,
+			inputOptions: { partitioned: true, useFileTrees: plan.useFileTrees }
+		};
 	}
 
 	// Enhanced runMethod that handles both local and backend execution
@@ -255,7 +307,14 @@
 					treeData = config.interactiveTree;
 					console.log('🌳 Using interactive tree instead:', treeData.substring(0, 100) + '...');
 				}
-				if (!treeData) {
+				let inputOptions;
+				({ fastaData, treeData, inputOptions } = await preparePartitionedInput(
+					method,
+					config,
+					fastaData,
+					treeData
+				));
+				if (!treeData && !inputOptions.useFileTrees) {
 					if (selectedTreeSource === 'inferred') {
 						throw new Error(
 							'No neighbor-joining tree was inferred for this alignment. Please upload your own tree file.'
@@ -273,7 +332,8 @@
 					config,
 					fastaData,
 					treeData,
-					$currentFile?.id
+					$currentFile?.id,
+					inputOptions
 				);
 			} else {
 				// Local WASM execution
@@ -309,7 +369,14 @@
 					treeData = config.interactiveTree;
 				}
 
-				if (!treeData) {
+				let inputOptions;
+				({ fastaData, treeData, inputOptions } = await preparePartitionedInput(
+					method,
+					config,
+					fastaData,
+					treeData
+				));
+				if (!treeData && !inputOptions.useFileTrees) {
 					if (selectedTreeSource === 'inferred') {
 						throw new Error(
 							'No neighbor-joining tree was inferred for this alignment. Please upload your own tree file.'
@@ -327,7 +394,8 @@
 					config,
 					fastaData,
 					treeData,
-					$currentFile?.id
+					$currentFile?.id,
+					inputOptions
 				);
 			}
 		} catch (error) {
@@ -387,7 +455,7 @@
 	}
 
 	// Tree source selection state
-	let selectedTreeSource = 'inferred'; // 'uploaded' | 'inferred' | 'upload-new'
+	let selectedTreeSource = 'inferred'; // 'uploaded' | 'inferred' | 'upload-new' | 'partitioned'
 	let uploadedTreeFile = null;
 
 	// Calculate tree state for TreeSourceSelector
@@ -405,9 +473,29 @@
 		selectedTreeSource = hasUploadedTree ? 'uploaded' : 'upload-new';
 	}
 
+	// Multi-partition file: the file's own trees (one per partition) are offered as a tree source,
+	// and selected by default for a newly loaded file.
+	$: partitions = partitionCount($fileMetricsStore);
+	$: hasPartitionTrees = hasPerPartitionTrees($fileMetricsStore);
+	let partitionDefaultFor = null;
+	$: if ($fileMetricsStore && $fileMetricsStore !== partitionDefaultFor) {
+		partitionDefaultFor = $fileMetricsStore;
+		if (hasPartitionTrees) selectedTreeSource = PARTITION_TREE_SOURCE;
+	}
+	$: if ($fileMetricsStore && selectedTreeSource === PARTITION_TREE_SOURCE && !hasPartitionTrees) {
+		selectedTreeSource = hasInferredTree ? 'inferred' : hasUploadedTree ? 'uploaded' : 'upload-new';
+	}
+
+	// The one tree standing in for the partitioned source wherever a single tree is needed (branch
+	// tagging, server runs, methods that take one partition): the neighbor-joining tree of the whole
+	// alignment, or failing that the first partition's tree.
+	$: singleTreeForPartitions = $treeStore?.nj || $treeStore?.usertree || '';
+
 	// Get tree data based on user's selection
 	function getSelectedTreeData() {
 		switch (selectedTreeSource) {
+			case PARTITION_TREE_SOURCE:
+				return singleTreeForPartitions;
 			case 'uploaded':
 				return $treeStore?.usertree || '';
 			case 'inferred':
@@ -424,6 +512,8 @@
 	// Source section, so interactive branch tagging happens on the right tree.
 	$: selectedTreeNewick = (() => {
 		switch (selectedTreeSource) {
+			case PARTITION_TREE_SOURCE:
+				return singleTreeForPartitions;
 			case 'uploaded':
 				return $treeStore?.usertree || '';
 			case 'inferred':
@@ -463,6 +553,8 @@
 					uploadedTreeNewick={$treeStore?.usertree || ''}
 					inferredTreeNewick={$treeStore?.nj || ''}
 					canonicalFasta={$fileMetricsStore?.canonicalFasta || ''}
+					{partitions}
+					{hasPartitionTrees}
 					on:treeSourceChange={handleTreeSourceChange}
 					on:fileUploaded={handleFileUploaded}
 				/>

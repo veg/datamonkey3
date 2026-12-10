@@ -300,8 +300,18 @@ export function readAlignmentWithoutEngine(content) {
 		},
 		FILE_PARTITION_INFO: usertree ? { 0: { usertree } } : {},
 		canonicalFasta: toFastaFormat(named),
-		engineFree: true
+		engineFree: true,
+		// Without HyPhy the partitions are not read: the file is treated as one alignment and its
+		// first tree. Recorded so the Data tab can say so instead of leaving it unmentioned.
+		...(nexus && nexusCharsetCount(content) > 1
+			? { ignoredPartitions: nexusCharsetCount(content) }
+			: {})
 	};
+}
+
+/** Number of CHARSET statements in a NEXUS file (how many partitions HyPhy would read from it). */
+function nexusCharsetCount(content) {
+	return (content.match(/^\s*charset\s+/gim) || []).length;
 }
 
 function isNexusLike(content) {

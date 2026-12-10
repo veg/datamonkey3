@@ -526,8 +526,14 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 
 	/**
 	 * Run analysis on backend server
+	 *
+	 * @param {object} [inputOptions]
+	 * @param {boolean} [inputOptions.partitioned] fastaData is the original multi-partition NEXUS and
+	 *   is submitted as written. treeData must still be a real tree: the server's job scripts
+	 *   always pass `--tree <file>`, which HyPhy applies to every partition, so the per-partition
+	 *   trees inside the NEXUS cannot be used on this path.
 	 */
-	async runAnalysis(method, config, fastaData, treeData, fileId = null) {
+	async runAnalysis(method, config, fastaData, treeData, fileId = null, inputOptions = {}) {
 		console.log('🚀 BackendAnalysisRunner.runAnalysis called with:', {
 			method,
 			fastaDataLength: fastaData?.length || 0,
@@ -565,11 +571,21 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 			const eventName = `${backendMethodName(method)}:spawn`;
 			this.jobMethods.set(jobId, method);
 
-			// Strip embedded trees from alignment data (NEXUS or FASTA)
-			const cleanedFastaData = stripEmbeddedTrees(fastaData);
+			// A partitioned NEXUS is submitted as the user wrote it: stripping its TREES block or
+			// rewriting names would be done on FASTA headers only. The server's own sanitiser touches
+			// only lines starting with '>', so the NEXUS reaches HyPhy intact.
+			let sanitizedFasta;
+			let sanitizedTree;
+			if (inputOptions.partitioned) {
+				sanitizedFasta = fastaData;
+				sanitizedTree = treeData;
+			} else {
+				// Strip embedded trees from alignment data (NEXUS or FASTA)
+				const cleanedFastaData = stripEmbeddedTrees(fastaData);
 
-			// Sanitize sequence names to remove characters invalid in Newick format
-			const { sanitizedFasta, sanitizedTree } = sanitizeSequenceNames(cleanedFastaData, treeData);
+				// Sanitize sequence names to remove characters invalid in Newick format
+				({ sanitizedFasta, sanitizedTree } = sanitizeSequenceNames(cleanedFastaData, treeData));
+			}
 
 			console.log(`📤 Submitting ${method} analysis to backend:`, eventName, {
 				alignmentLength: sanitizedFasta.length,
