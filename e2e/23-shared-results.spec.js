@@ -119,7 +119,7 @@ test.describe('Shared result page', () => {
 		await page.goto(`/results/${JOB}`);
 		const box = page.getByTestId('shared-not-found');
 		await expect(box).toBeVisible({ timeout: 30000 });
-		await expect(box).toContainText('not found or expired');
+		await expect(box).toContainText('not found, expired or unpublished');
 		await expect(box).toContainText('365 days');
 	});
 
@@ -226,6 +226,8 @@ test.describe('Share link button', () => {
 	});
 
 	test('is disabled for local runs, with the reason', async ({ page }) => {
+		// A build with publishing enabled offers "Publish" here instead (see 24-publish-result).
+		test.skip(!!process.env.E2E_PUBLISH_BACKEND, 'publishing is enabled in this build');
 		await openSeeded(page, { executionMode: 'wasm' });
 		await expect(page.getByTestId('copy-share-link')).toBeDisabled();
 		await expect(page.getByTestId('share-disabled-reason')).toHaveText(

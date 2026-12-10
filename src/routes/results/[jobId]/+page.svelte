@@ -7,9 +7,9 @@
 	import AnalysisResultViewer from '../../../lib/AnalysisResultViewer.svelte';
 	import { fetchSharedResult } from '../../../lib/services/sharedResultService.js';
 	import { methodFromJobIdShape, isKnownMethod } from '../../../lib/utils/jobId.js';
+	import { RESULT_RETENTION_DAYS } from '../../../lib/config/env.ts';
 	import { exportData } from '../../../lib/utils/exportUtils.js';
 	import { safeParseJSON } from '../../../lib/utils/jsonUtils';
-	import { RESULT_RETENTION_DAYS } from '../../../lib/config/env.ts';
 
 	const jobId = page.params.jobId;
 
@@ -53,6 +53,7 @@
 					source: 'server',
 					result: reply.result,
 					method: reply.method,
+					origin: reply.origin,
 					expiresAt: reply.expiresAt
 				};
 				break;
@@ -119,10 +120,11 @@
 			class="rounded-premium border border-status-error-border bg-status-error-bg p-4 text-status-error-text"
 			data-testid="shared-not-found"
 		>
-			<h2 class="font-bold">Result not found or expired</h2>
+			<h2 class="font-bold">Result not found, expired or unpublished</h2>
 			<p>
-				The server keeps results for about {RESULT_RETENTION_DAYS} days after a run finishes. If this
-				link is older than that, or was mistyped, the result is no longer available. The person who ran
+				The server keeps results for about {RESULT_RETENTION_DAYS} days, and a result that was published
+				from a browser can be unpublished by the person who published it. If this link is older than
+				that, was unpublished, or was mistyped, the result is no longer available. The person who ran
 				it may still have a copy in their browser or as a downloaded JSON file.
 			</p>
 		</div>
@@ -158,6 +160,15 @@
 				<p data-testid="shared-source-local">
 					This result is in your browser's own history, so it is shown from there rather than from
 					the server.
+				</p>
+			{:else if view.origin === 'published'}
+				<p data-testid="shared-published-notice">
+					This result was uploaded from a browser run. Datamonkey did not run the analysis and
+					cannot vouch for its numbers. It is visible to anyone with this link.
+					{#if view.expiresAt}
+						The server plans to keep it until about {dateFormat.format(view.expiresAt)}, unless the
+						person who published it removes it sooner.
+					{/if}
 				</p>
 			{:else}
 				<p data-testid="shared-notice">

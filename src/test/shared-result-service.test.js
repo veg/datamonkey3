@@ -38,8 +38,16 @@ describe('fetchSharedResult', () => {
 		expect(r.state).toBe('found');
 		expect(r.method).toBe('fel');
 		expect(r.result).toEqual(felResult);
+		expect(r.origin).toBe('server');
 		expect(r.expiresAt.toISOString()).toBe(expires);
 		expect(socket.disconnect).toHaveBeenCalled();
+	});
+
+	it('passes the published origin through', async () => {
+		const { promise } = run(({ ack }) =>
+			ack(null, { status: 'completed', method: 'fel', results: felResult, origin: 'published' })
+		);
+		expect((await promise).origin).toBe('published');
 	});
 
 	it('maps not_found', async () => {

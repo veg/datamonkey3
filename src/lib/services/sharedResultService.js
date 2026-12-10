@@ -3,7 +3,8 @@
 // browser with no analysis runner and no local history.
 //
 // Resolves (never rejects) to one of:
-//   { state: 'found', result, method, expiresAt }
+//   { state: 'found', result, method, expiresAt, origin }  origin: 'published' for a result a
+//                                          browser uploaded, otherwise 'server'
 //   { state: 'not_found' }                 no such job, or it has expired from the server
 //   { state: 'invalid' }                   the server rejected the id format
 //   { state: 'in_progress', status }       'queued' | 'running'
@@ -35,6 +36,7 @@ export function mapReply(reply) {
 				state: 'found',
 				result: reply.results,
 				method: reply.method,
+				origin: reply.origin === 'published' ? 'published' : 'server',
 				expiresAt: expiresAt && !Number.isNaN(expiresAt.getTime()) ? expiresAt : null
 			};
 		}

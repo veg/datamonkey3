@@ -23,3 +23,12 @@ export const DATAMONKEY_SERVER_URL =
 // the figure the UI states to users; it must match the server's result_retention_days
 // (DM_RESULT_RETENTION_DAYS) and whatever pruning of the backend's output directories ops runs.
 export const RESULT_RETENTION_DAYS = Number(import.meta.env.VITE_RESULT_RETENTION_DAYS) || 365;
+
+// Publishing a locally produced result to the server (opt-in). Off unless the deployment sets
+// VITE_PUBLISH_ENABLED=true, which should match the backend's publish_enabled. The backend
+// is the authority on all three limits; these are the figures the UI checks and states.
+export const PUBLISH_ENABLED = import.meta.env.VITE_PUBLISH_ENABLED === 'true';
+export const PUBLISH_MAX_BYTES = Number(import.meta.env.VITE_PUBLISH_MAX_BYTES) || 16 * 1024 * 1024;
+// Display only: how long the server keeps a published result (published_retention_days).
+export const PUBLISHED_RETENTION_DAYS =
+	Number(import.meta.env.VITE_PUBLISHED_RETENTION_DAYS) || 365;
