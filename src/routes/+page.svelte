@@ -43,6 +43,7 @@
 	import WalrusCard from '../lib/WalrusCard.svelte';
 	import LegacyMethodsCard from '../lib/LegacyMethodsCard.svelte';
 	import { toastStore } from '../stores/toast';
+	import { pendingScreenedFile } from '../stores/gardHandoff';
 	import Aioli from '@biowasm/aioli';
 	import TreeSelector from '../lib/TreeSelector.svelte';
 	import ErrorHandler from '../lib/ErrorHandler.svelte';
@@ -792,7 +793,9 @@
 						? 'repair'
 						: event.isEdited
 							? 'edit'
-							: 'upload';
+							: event.isGardHandoff
+								? 'gard-handoff'
+								: 'upload';
 		// Captured before the first await: the reset in `finally` needs the element even on the
 		// failure path, and by then `event` may be long gone from the caller's scope.
 		const inputEvent = event;
@@ -907,7 +910,12 @@
 				// edited alignment are all deliberate in-place replacements of a file the user just
 				// acted on — prompting there is noise, and for the edit case it would ask the user to
 				// confirm the replace they explicitly requested one click earlier.
-				const hooks = source === 'upload' ? { onConflict: promptForFileConflict } : {};
+				// The GARD hand-off is a file the user did not pick, so a name clash is theirs to
+				// resolve too: replacing a screened file in place would attach its old runs to new data.
+				const hooks =
+					source === 'upload' || source === 'gard-handoff'
+						? { onConflict: promptForFileConflict }
+						: {};
 				fileId = await persistentFileStore.uploadFile(file, metadata, hooks);
 
 				// 'Keep both' files the bytes under a new name. Keep the in-memory File in step so the
@@ -1240,8 +1248,9 @@
 			// Select the new analysis
 			selectAnalysis(analysisId);
 
-			// Switch to the data tab to show the file information
-			changeTab('data');
+			// Switch to the data tab to show the file information. A GARD hand-off goes straight to
+			// method choice: the file was built to be analysed, and the Data tab is one click back.
+			changeTab(event.isGardHandoff ? 'analyze' : 'data');
 		} catch (error) {
 			console.error('Error handling file upload:', error);
 			hyphyOut = `Error: ${error.message}`;
@@ -1432,6 +1441,19 @@
 			file = repairedFile;
 			handleFileUpload({ target: { files: [repairedFile] }, isRepaired: true });
 		}
+	}
+
+	// A screened NEXUS built from a GARD result (GardHandoff.svelte) is registered like an upload
+	// and the user lands on method choice with it selected. Taken once the page has loaded its saved
+	// files, so the return-visit selection in onMount cannot overwrite it.
+	$: if (!loading && $pendingScreenedFile) takeGardHandoff();
+
+	async function takeGardHandoff() {
+		const handoffFile = $pendingScreenedFile;
+		pendingScreenedFile.set(null);
+		if (!handoffFile) return;
+		file = handoffFile;
+		await handleFileUpload({ target: { files: [handoffFile] }, isGardHandoff: true });
 	}
 
 	// Handle demo file selection
