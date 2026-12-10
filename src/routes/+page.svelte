@@ -3,6 +3,7 @@
 	import { get } from 'svelte/store';
 	import { browser } from '$app/environment';
 	import { page } from '$app/stores';
+	import { goto } from '$app/navigation';
 	import { aioliStore } from '../stores/aioli';
 	import {
 		markEngineReady,
@@ -20,6 +21,13 @@
 	import { uniqueFilename, resetFileInput } from '../lib/utils/fileIdentity.js';
 	import { applyAlignmentEdits } from '../lib/utils/alignmentEdits.js';
 	import { validateCodonAlignment, isJSParseableFormat } from '../lib/utils/fastaValidation.js';
+	import {
+		MAX_RESULT_BYTES,
+		NOT_JSON_MESSAGE,
+		classifyResultText,
+		fetchResultText,
+		isJsonFile
+	} from '../lib/utils/resultImport.js';
 	import {
 		resolveUploadSpec,
 		datareaderParams,
@@ -666,6 +674,16 @@
 	}
 
 	onMount(async () => {
+		// ?results_url=<url>: start the download now; it is opened below, once the stored history has
+		// loaded, so neither waits on the other.
+		const resultsUrl = browser ? $page.url.searchParams.get('results_url') : null;
+		const pendingResultText = resultsUrl
+			? fetchResultText(resultsUrl).then(
+					(text) => ({ text }),
+					(error) => ({ error })
+				)
+			: null;
+
 		// A failed engine disables Local execution and the HyPhy datareader only. Upload, method
 		// choice and backend submission do not need it, so the rest of startup runs regardless.
 		await initHyphyEngine();
@@ -743,8 +761,29 @@
 			}
 		}
 
+		if (pendingResultText) await openResultsUrl(resultsUrl, pendingResultText);
+
 		loading = false;
 	});
+
+	async function openResultsUrl(url, pending) {
+		const outcome = await pending;
+		let opened = false;
+		if (outcome.error) {
+			toastStore.error(`Could not open the result from the link. ${outcome.error.message}`);
+		} else {
+			let sourceName = url;
+			try {
+				sourceName = new URL(url).pathname.split('/').pop() || new URL(url).host;
+			} catch {
+				/* the fetch already validated the URL */
+			}
+			opened = await openResultText(outcome.text, { sourceName, sourceUrl: url });
+		}
+		// The parameter has done its job. Left in place, reloading would import the same result again.
+		await goto(opened ? '/?tab=results' : '/', { replaceState: true, noScroll: true });
+		if (!opened) changeTab('data');
+	}
 
 	let file;
 	let isStdOutVisible = false; // State for toggling stdout visibility
@@ -779,6 +818,53 @@
 		});
 	}
 
+	/**
+	 * Open classified result text as an imported result and show it.
+	 * @returns {Promise<boolean>} whether a result was opened; on false `validationError` says why
+	 */
+	async function openResultText(text, { sourceName = null, sourceUrl = null } = {}) {
+		const classified = classifyResultText(text);
+		if (classified.kind !== 'result') {
+			const details = classified.kind === 'not-json' ? NOT_JSON_MESSAGE : classified.reason;
+			validationError = {
+				code: 'RESULT-001',
+				message: 'Not a HyPhy result file',
+				details,
+				type: { code: 'RESULT-001', message: 'Not a HyPhy result file' }
+			};
+			trackEvent('result-import-rejected', { kind: classified.kind });
+			return false;
+		}
+		const id = await analysisStore.importResult(classified.method, classified.doc, {
+			sourceName,
+			sourceUrl
+		});
+		showAllHistory = true;
+		selectAnalysis(id);
+		changeTab('results');
+		trackEvent('result-imported', {
+			method: classified.method,
+			source: sourceUrl ? 'url' : 'file'
+		});
+		toastStore.success(
+			`Opened ${classified.method.toUpperCase()} result${sourceName ? ` from ${sourceName}` : ''}.`
+		);
+		return true;
+	}
+
+	async function openResultFile(picked) {
+		if (picked.size > MAX_RESULT_BYTES) {
+			validationError = {
+				code: 'RESULT-002',
+				message: 'Result file too large',
+				details: `Result files larger than ${Math.round(MAX_RESULT_BYTES / 1048576)} MB cannot be opened.`,
+				type: { code: 'RESULT-002', message: 'Result file too large' }
+			};
+			return;
+		}
+		await openResultText(await picked.text(), { sourceName: picked.name });
+	}
+
 	async function handleFileUpload(event) {
 		// Track which entry point fired this call and which awaited step we're on,
 		// so the file-validation-error catch can include both in telemetry.
@@ -811,6 +897,23 @@
 			// but it means a stale error toast would otherwise outlive the file it describes.
 			// Successes are left alone: they link to a result that still exists.
 			toastStore.dismissWhere((t) => t.type === 'error' || t.type === 'warning');
+
+			// A HyPhy result JSON is not an alignment. Decide that before anything below touches the
+			// descriptor stores or IndexedDB, so opening a result never blanks the alignment on screen
+			// and never leaves the JSON behind in the file manager.
+			const picked = event.target?.files?.[0];
+			if (
+				picked &&
+				!event.isSelection &&
+				!event.isDemo &&
+				!event.isRepaired &&
+				!event.isEdited &&
+				isJsonFile(picked)
+			) {
+				currentStage = 'result-import';
+				await openResultFile(picked);
+				return;
+			}
 
 			// Reset tree state at the start of every file load. addTree only ever adds
 			// keys, so without this a usertree extracted from a previous alignment would
