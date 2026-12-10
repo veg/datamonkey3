@@ -245,6 +245,21 @@
 	// restore has to be matched back to these or the <select> falls through to its placeholder.
 	const methodKeys = Object.keys(methodConfig);
 
+	// Handle ?method=FEL (the redirect target for DM2 landing paths such as /fel): preselect that
+	// method in the shared configuration store, which the method selector reads when it opens. An
+	// unknown value is ignored. The match is case-insensitive and restoreFrom maps it back to the
+	// dropdown's exact id.
+	let appliedMethodParam = null;
+	$: {
+		const methodParam = $page.url.searchParams.get('method');
+		if (methodParam && methodParam !== appliedMethodParam) {
+			appliedMethodParam = methodParam;
+			if (methodKeys.some((k) => k.toLowerCase() === methodParam.toLowerCase())) {
+				analysisConfig.restoreFrom({ method: methodParam }, methodKeys);
+			}
+		}
+	}
+
 	// WHICH ANALYSIS THE DETAIL PANE SHOWS.
 	//
 	// This is derived from the store, not held locally. There used to be a second copy —
