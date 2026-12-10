@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest';
 import {
 	buildScreenedNexus,
 	checkGardAlignment,
+	gardBreakpointCount,
 	gardFragments,
 	screenedNexusFilename
 } from '../lib/utils/gardScreenedNexus.js';
@@ -19,6 +20,9 @@ import hyphyNexus from './fixtures/gard/recomb12.fas.best-gard?raw';
 import simFasta from './fixtures/gard/sim12.fas?raw';
 import simJson from './fixtures/gard/sim12.GARD.json?raw';
 import lysinJson from './fixtures/gard/lysin-2.5.103.GARD.json?raw';
+import cd2Nexus from './fixtures/gard/cd2.nex?raw';
+import cd2Json from './fixtures/gard/cd2.GARD.json?raw';
+import cd2Screened from '../test-data/cd2-gard-screened.nex?raw';
 
 const recombResult = JSON.parse(recombJson);
 const simResult = JSON.parse(simJson);
@@ -130,5 +134,40 @@ describe('screenedNexusFilename', () => {
 		expect(screenedNexusFilename('Flu.fasta')).toBe('Flu.gard.screened.nex');
 		expect(screenedNexusFilename('my.data.fna')).toBe('my.data.gard.screened.nex');
 		expect(screenedNexusFilename('')).toBe('alignment.gard.screened.nex');
+	});
+});
+
+describe('gardBreakpointCount', () => {
+	it('counts breakpoints, not fragments', () => {
+		expect(gardBreakpointCount(recombResult)).toBe(1);
+		expect(gardBreakpointCount(JSON.parse(cd2Json))).toBe(2);
+		expect(gardBreakpointCount(simResult)).toBe(0);
+		expect(gardBreakpointCount(null)).toBe(0);
+	});
+});
+
+describe('a NEXUS alignment whose taxon names are quoted', () => {
+	// HyPhy's own CD2 test file writes 'Human' with quotes. The names must come out as Human, not
+	// '''Human''', or HyPhy cannot match the per-fragment trees to the sequences (it stops with
+	// "leaf ... had no match in the data filter").
+	const out = buildScreenedNexus(cd2Nexus, JSON.parse(cd2Json));
+
+	it('writes the names once-quoted at most', () => {
+		expect(out).not.toContain("'''");
+		expect(out).toMatch(/TAXLABELS\s+Human Chimp Baboon RhMonkey/);
+		expect(out).toMatch(/^\s+Human\s+[ACGT-]/m);
+	});
+
+	it('writes three fragments and three trees for the two breakpoints', () => {
+		expect(lines(out, /CHARSET/)).toEqual([
+			'\tCHARSET span_1 = 1-26;',
+			'\tCHARSET span_2 = 27-66;',
+			'\tCHARSET span_3 = 67-561;'
+		]);
+		expect(lines(out, /^\tTREE /)).toHaveLength(3);
+	});
+
+	it('is the file the partitioned FEL run is made on', () => {
+		expect(out).toBe(cd2Screened);
 	});
 });

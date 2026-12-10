@@ -271,12 +271,13 @@ export class BaseAnalysisRunner {
 	 * @param {string} method - Analysis method name
 	 * @param {Object} [config={}] - Analysis configuration (used for geneticCodeId)
 	 */
-	validateInput(fastaData, treeData, method, config = {}) {
+	validateInput(fastaData, treeData, method, config = {}, inputOptions = {}) {
 		if (!fastaData || !fastaData.trim()) {
 			throw new Error('FASTA data is empty or invalid');
 		}
 
-		if (!treeData || !treeData.trim()) {
+		// A partitioned NEXUS run that uses the file's own trees has no separate tree to check.
+		if (!inputOptions.useFileTrees && (!treeData || !treeData.trim())) {
 			throw new Error('Tree data is empty or invalid');
 		}
 

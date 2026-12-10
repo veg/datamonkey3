@@ -4,6 +4,7 @@
 	import { persistentFileStore } from '../stores/fileInfo';
 	import ExportPanel from './ExportPanel.svelte';
 	import ShareResultButton from './ShareResultButton.svelte';
+	import GardHandoff from './GardHandoff.svelte';
 	import AnalysisProgress from './AnalysisProgress.svelte';
 	import { safeParseJSON } from './utils/jsonUtils';
 	import { formatArguments, formatLogTail, buildDiagnostics } from './utils/analysisDiagnostics.js';
@@ -188,6 +189,9 @@
 			     analysis exports nothing and implies results exist. -->
 			{#if analysis.status === 'completed'}
 				<ShareResultButton {analysis} />
+				{#if analysis.method?.toLowerCase() === 'gard'}
+					<GardHandoff {analysis} {file} result={resultData} />
+				{/if}
 				<ExportPanel {analysisId} />
 			{/if}
 

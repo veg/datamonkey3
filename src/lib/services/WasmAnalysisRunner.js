@@ -123,7 +123,14 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 	/**
 	 * Run analysis using WebAssembly
 	 */
-	async runAnalysis(method, config, fastaData, treeData, fileId = null) {
+	/**
+	 * @param {object} [inputOptions]
+	 * @param {boolean} [inputOptions.partitioned] fastaData is the original multi-partition NEXUS;
+	 *   it is sent to HyPhy untouched (no tree stripping, no renaming) so its CHARSETs survive.
+	 * @param {boolean} [inputOptions.useFileTrees] additionally send no --tree, so HyPhy reads one
+	 *   tree per partition from the NEXUS TREES block. treeData is then ignored.
+	 */
+	async runAnalysis(method, config, fastaData, treeData, fileId = null, inputOptions = {}) {
 		console.log('🚀 WasmAnalysisRunner.runAnalysis called with:', {
 			method,
 			fastaDataLength: fastaData?.length || 0,
@@ -145,7 +152,7 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 		}
 
 		// Validate input using base class method (includes codon alignment check)
-		this.validateInput(fastaData, treeData, method, config);
+		this.validateInput(fastaData, treeData, method, config, inputOptions);
 
 		// Ensure WASM is initialized
 		await this.initialize();
@@ -159,16 +166,32 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 
 		try {
 			// Build arguments preview for tracking (before actual execution)
-			const argsPreview = this.buildArgumentsPreview(method, config, treeData);
+			const argsPreview = this.buildArgumentsPreview(
+				method,
+				config,
+				inputOptions.useFileTrees ? '' : treeData
+			);
 
 			// Start analysis tracking using base class method
 			this.startAnalysisTracking(analysisId, method, 'wasm', null, argsPreview);
 
 			// Content-addressed key: alignment, tree, method, options and engine version. A null key
 			// (no Web Crypto) skips the cache instead of risking a collision.
-			const cacheKey = await buildWasmCacheKey(method, config, fastaData, treeData);
+			const cacheKey = await buildWasmCacheKey(
+				method,
+				// partitioned/useFileTrees change what HyPhy is given, so they are part of the key
+				{
+					...config,
+					__input: {
+						partitioned: !!inputOptions.partitioned,
+						useFileTrees: !!inputOptions.useFileTrees
+					}
+				},
+				fastaData,
+				treeData
+			);
 			const compute = () =>
-				this.executeWasmAnalysis(analysisId, method, config, fastaData, treeData);
+				this.executeWasmAnalysis(analysisId, method, config, fastaData, treeData, inputOptions);
 
 			const result = cacheKey
 				? await getCachedOrCompute(cacheKey, compute, 30 * 60 * 1000) // 30 minute cache
@@ -198,16 +221,26 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 	/**
 	 * Execute the actual WASM analysis
 	 */
-	async executeWasmAnalysis(analysisId, method, config, fastaData, treeData) {
+	async executeWasmAnalysis(analysisId, method, config, fastaData, treeData, inputOptions = {}) {
 		const cliObj = get(aioliStore);
 
 		this.updateProgress(analysisId, 'mounting', 10, 'Preparing analysis files...');
 
-		// Strip any embedded trees from alignment data (NEXUS or FASTA)
-		const cleanedFastaData = stripEmbeddedTrees(fastaData);
+		// A partitioned NEXUS goes to HyPhy as the user wrote it: stripping its TREES block would
+		// discard the per-partition trees, and the renaming below only understands FASTA headers.
+		// HyPhy reads the file's names and trees the same way, so they agree with each other.
+		let sanitizedFasta;
+		let sanitizedTree;
+		if (inputOptions.partitioned) {
+			sanitizedFasta = fastaData;
+			sanitizedTree = inputOptions.useFileTrees ? '' : treeData;
+		} else {
+			// Strip any embedded trees from alignment data (NEXUS or FASTA)
+			const cleanedFastaData = stripEmbeddedTrees(fastaData);
 
-		// Sanitize sequence names to remove characters invalid in Newick format
-		const { sanitizedFasta, sanitizedTree } = sanitizeSequenceNames(cleanedFastaData, treeData);
+			// Sanitize sequence names to remove characters invalid in Newick format
+			({ sanitizedFasta, sanitizedTree } = sanitizeSequenceNames(cleanedFastaData, treeData));
+		}
 
 		// Create temporary file from cleaned FASTA data
 		const inputFile = new File([sanitizedFasta], 'user.nex', { type: 'text/plain' });
