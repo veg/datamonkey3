@@ -346,7 +346,14 @@
 	// datareader result that is stored with it. It decides which methods can run and whether a
 	// genetic code applies at all. Null until a file has been read.
 	$: fileDataType = dataTypeFromFileInfo($fileMetricsStore?.FILE_INFO);
-	$: dataTypeIssue = methodDataTypeIssue(selectedMethod, fileDataType);
+	// The code the file was read under. Null with no file, which methodDataTypeIssue treats as "nothing
+	// to contradict yet". AxoMEME is unavailable for any non-Universal code (its tokenizer and model
+	// are Universal-only); the dropdown option, the warning and the Run button all follow from this.
+	$: fileGeneticCodeId =
+		$fileMetricsStore?.FILE_INFO == null
+			? null
+			: Number($fileMetricsStore.FILE_INFO.gencodeid ?? 0);
+	$: dataTypeIssue = methodDataTypeIssue(selectedMethod, fileDataType, fileGeneticCodeId);
 	$: genCodeNotApplicable = fileDataType !== null && fileDataType !== 'codon';
 	// Keep the reported mode honest for analytics and the run-started toast — but REMEMBER what the
 	// user chose and give it back.
@@ -716,12 +723,12 @@
 					<option
 						value={method.id}
 						disabled={!method.info.supported ||
-							Boolean(methodDataTypeIssue(method.id, fileDataType))}
+							Boolean(methodDataTypeIssue(method.id, fileDataType, fileGeneticCodeId))}
 					>
 						{method.info.name} - {method.info.fullName}
 						{#if method.info.beta}(Beta){/if}
-						{#if !method.info.supported}(Coming Soon){:else if methodDataTypeIssue(method.id, fileDataType)}(not
-							available for {DATA_TYPE_LABELS[fileDataType]} data){/if}
+						{#if !method.info.supported}(Coming Soon){:else if methodDataTypeIssue(method.id, fileDataType, fileGeneticCodeId)}{#if fileDataType === 'codon'}(Universal
+								genetic code only){:else}(not available for {DATA_TYPE_LABELS[fileDataType]} data){/if}{/if}
 					</option>
 				{/each}
 			</select>

@@ -33,6 +33,9 @@ import { loadSession, runSites, isSessionLoaded } from './axomeme/session.js';
 import { buildPredictions, siteVariability, CALL_DEFAULTS } from './axomeme/postprocess.js';
 import { validateInputBundle, VERIFIED_MODEL_SHA256 } from './axomeme/modelContract.js';
 import { inspectBranchLengths } from '../utils/treeSanitation.js';
+import { dataTypeFromFileInfo, methodDataTypeIssue } from '../utils/dataType.js';
+import { fileMetricsStore } from '../../stores/fileInfo.js';
+import { get } from 'svelte/store';
 
 /**
  * Below this magnitude a negative branch length is float noise from NJ's unclamped subtraction, not a
@@ -78,6 +81,16 @@ export class AxomemeAnalysisRunner extends BaseAnalysisRunner {
 		this.startAnalysisTracking(analysisId, 'AXOMEME', 'wasm', 'Starting AxoMEME prediction...');
 
 		try {
+			// The tokenizer hard-codes the Universal table and the model was trained on Universal-code
+			// data, so a file read under another code must not reach it (the method chooser disables the
+			// option too; this is the guard for a stored config or a direct call).
+			const fileInfo = get(fileMetricsStore)?.FILE_INFO;
+			const codeIssue = methodDataTypeIssue(
+				'axomeme',
+				dataTypeFromFileInfo(fileInfo),
+				fileInfo ? Number(fileInfo.gencodeid ?? 0) : null
+			);
+			if (codeIssue) throw new Error(codeIssue);
 			this.updateProgress(analysisId, 'parsing', 5, 'Reading alignment...');
 			const parsed = parseAlignment(fastaData);
 			const names = parsed.sequences.map((s) => s.header);
