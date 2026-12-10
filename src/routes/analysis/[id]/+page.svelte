@@ -42,7 +42,7 @@
 				// Get associated file
 				file = $persistentFileStore.files.find((f) => f.id === analysis.fileId);
 
-				if (!file) {
+				if (!file && !analysis.metadata?.imported) {
 					error = 'Associated file not found';
 				}
 
@@ -85,10 +85,13 @@
 		</div>
 	{:else}
 		<div class="analysis-container">
-			{#if analysis && file}
+			{#if analysis && (file || analysis.metadata?.imported)}
 				<div class="mb-4 rounded-premium bg-surface-sunken p-4">
 					<h2 class="mb-2 text-xl font-bold">{analysis.method.toUpperCase()} Analysis</h2>
-					<p class="mb-1"><strong>File:</strong> {file.filename}</p>
+					<p class="mb-1">
+						<strong>File:</strong>
+						{file ? file.filename : `Imported result ${analysis.metadata?.sourceName ?? ''}`}
+					</p>
 					<p class="mb-1">
 						<strong>Created:</strong>
 						{new Date(analysis.createdAt).toLocaleString()}

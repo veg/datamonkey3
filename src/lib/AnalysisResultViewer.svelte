@@ -52,7 +52,8 @@
 			// Get file metadata
 			file = $persistentFileStore.files.find((f) => f.id === analysis.fileId);
 
-			if (!file) {
+			// An imported result (opened from a .json) has no alignment behind it by design.
+			if (!file && !analysis.metadata?.imported) {
 				error = 'Associated file not found';
 				loading = false;
 				return;
@@ -181,7 +182,7 @@
 			<h3 class="mb-2 text-lg font-semibold text-text-rich">Something went wrong</h3>
 			<p class="max-w-md text-status-error-text">{error}</p>
 		</div>
-	{:else if analysis && file}
+	{:else if analysis && (file || analysis.metadata?.imported)}
 		<div class="analysis-container">
 			<!-- Export panel with options. Gated on a completed run: offering "Download JSON" for a failed
 			     analysis exports nothing and implies results exist. -->
@@ -195,7 +196,15 @@
 					<h2 class="text-xl font-bold text-text-rich">{analysis.method.toUpperCase()} Analysis</h2>
 				</div>
 				<div class="text-sm text-text-slate">
-					<p>File: {file.filename}</p>
+					{#if file}
+						<p>File: {file.filename}</p>
+					{:else}
+						<p data-testid="imported-source">
+							Imported result{analysis.metadata?.sourceName
+								? `: ${analysis.metadata.sourceName}`
+								: ''}
+						</p>
+					{/if}
 					<p>
 						Status:
 						<span
@@ -213,7 +222,9 @@
 					<p>
 						Execution:
 						<span class="font-medium">
-							{#if analysis.metadata?.executionMode === 'backend'}
+							{#if analysis.metadata?.executionMode === 'imported'}
+								<span class="text-text-slate">Imported from a result file</span>
+							{:else if analysis.metadata?.executionMode === 'backend'}
 								<span class="inline-flex items-center text-status-info">
 									<Server class="mr-1 h-3 w-3" />
 									Server

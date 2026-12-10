@@ -272,7 +272,7 @@
 					Download JSON
 				</button>
 
-				{#if analysis?.method?.toLowerCase() === 'gard'}
+				{#if analysis?.method?.toLowerCase() === 'gard' && !analysis.metadata?.imported}
 					<button
 						on:click={exportScreenedNexus}
 						class="flex items-center rounded border border-brand-royal px-4 py-2 font-semibold text-brand-royal hover:bg-surface-sunken focus:outline-none focus:ring-2 focus:ring-brand-royal focus:ring-offset-2"

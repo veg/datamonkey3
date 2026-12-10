@@ -185,6 +185,30 @@ function createAnalysisStore() {
 			}
 		},
 
+		// Record a HyPhy result document opened from a file or a URL. There is no alignment behind it, so
+		// fileId is null; metadata.imported marks it for the viewer and the history list.
+		async importResult(method, resultDoc, { sourceName = null, sourceUrl = null } = {}) {
+			if (!browser) return;
+			const now = new Date().getTime();
+			const analysis = {
+				id: crypto.randomUUID(),
+				fileId: null,
+				method: String(method).toUpperCase(),
+				status: 'completed',
+				result: JSON.stringify(resultDoc),
+				createdAt: now,
+				completedAt: now,
+				metadata: { executionMode: 'imported', imported: true, sourceName, sourceUrl }
+			};
+			await analysisStorage.saveAnalysis(analysis);
+			update((state) => ({
+				...state,
+				analyses: [...state.analyses, analysis],
+				currentAnalysisId: analysis.id
+			}));
+			return analysis.id;
+		},
+
 		// Find the analysis in this browser that ran as backend job `jobId`, or null.
 		async findByJobId(jobId) {
 			if (!browser || !jobId) return null;
