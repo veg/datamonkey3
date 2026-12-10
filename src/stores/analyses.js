@@ -189,7 +189,29 @@ function createAnalysisStore() {
 		async findByJobId(jobId) {
 			if (!browser || !jobId) return null;
 			const all = await analysisStorage.getAllAnalyses();
-			return all.find((a) => a?.metadata?.jobId === jobId) ?? null;
+			return (
+				all.find((a) => a?.metadata?.jobId === jobId || a?.metadata?.published?.id === jobId) ??
+				null
+			);
+		},
+
+		// Remember that this browser published `analysisId`. `published` is
+		// { id, expiresAt (ISO string), deleteToken }; the token is the only way to unpublish.
+		async setPublished(analysisId, published) {
+			if (!browser) return null;
+			const current = await analysisStorage.getAnalysis(analysisId);
+			if (!current) return null;
+			return this.updateAnalysis(analysisId, { metadata: { ...current.metadata, published } });
+		},
+
+		// Forget a publication (after unpublishing, or once the server says it is gone).
+		async clearPublished(analysisId) {
+			if (!browser) return null;
+			const current = await analysisStorage.getAnalysis(analysisId);
+			if (!current) return null;
+			const metadata = { ...current.metadata };
+			delete metadata.published;
+			return this.updateAnalysis(analysisId, { metadata });
 		},
 
 		// Get an analysis by ID
