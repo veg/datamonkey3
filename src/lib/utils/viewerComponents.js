@@ -13,6 +13,7 @@ import {
 } from 'hyphy-scope';
 import * as hyphyScope from 'hyphy-scope';
 import { pickContrastFelViewer } from './contrastFelViewer.js';
+import { pickNrmViewer } from './nrmViewer.js';
 import AxomemeResults from '../AxomemeResults.svelte';
 import AbsrelVisualizationWrapper from '../AbsrelVisualizationWrapper.svelte';
 import FubarVisualizationWrapper from '../FubarVisualizationWrapper.svelte';
@@ -60,8 +61,8 @@ export function getHyphyScopeVisualization(method) {
 		case 'multihit':
 			return MultiHitVisualizationWrapper;
 		case 'nrm':
-			// NRM doesn't have a hyphy-scope visualization yet - will fall back to raw results
-			return null;
+			// Null (raw results) until the installed hyphy-scope exports NrmVisualization
+			return pickNrmViewer(hyphyScope);
 		case 'prime':
 			return PrimeVisualization;
 		default:
