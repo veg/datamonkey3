@@ -16,6 +16,8 @@ export function shareLinkState(analysis, retentionDays = RESULT_RETENTION_DAYS) 
 	const no = (message) => ({ enabled: false, message, jobId: null, expiresAt: null });
 	if (!analysis) return no(null);
 	const mode = analysis.metadata?.executionMode;
+	if (mode === 'imported')
+		return no('This result was opened from a file, so there is no server copy to link to.');
 	if (mode === 'wasm') return no(WASM_SHARE_MESSAGE);
 	if (mode !== 'backend') return no(WASM_SHARE_MESSAGE);
 	if (analysis.status !== 'completed')

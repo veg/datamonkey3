@@ -21,7 +21,8 @@
 	$: filteredAnalyses =
 		filterByCurrentFile && $currentFile
 			? $analysisStore.analyses.filter(
-					(a) => a.fileId === $currentFile.id && a.method !== 'datareader'
+					// Imported results have no file, so no file filter can place them; always list them.
+					(a) => (a.fileId === $currentFile.id || a.metadata?.imported) && a.method !== 'datareader'
 				)
 			: $analysisStore.analyses.filter((a) => a.method !== 'datareader');
 
@@ -47,6 +48,7 @@
 
 	// Get file name from file ID
 	function getFileName(fileId) {
+		if (fileId == null || fileId === 'null') return 'Imported results';
 		const file = $persistentFileStore.files.find((f) => f.id === fileId);
 		return file ? file.filename : 'Unknown file';
 	}
