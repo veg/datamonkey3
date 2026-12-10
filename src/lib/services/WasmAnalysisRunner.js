@@ -7,7 +7,8 @@ import { BaseAnalysisRunner } from './BaseAnalysisRunner.js';
 import { aioliStore } from '../../stores/aioli.js';
 import { toastStore } from '../../stores/toast.js';
 import { get } from 'svelte/store';
-import { getCachedOrCompute, generateAnalysisKey } from '../utils/cacheUtils.js';
+import { getCachedOrCompute } from '../utils/cacheUtils.js';
+import { buildWasmCacheKey } from '../utils/analysisCacheKey.js';
 import { sanitizeSequenceNames } from '../utils/fastaValidation.js';
 import { safeParseJSON } from '../utils/jsonUtils.js';
 import { canonicalGeneticCodeName } from '../config/geneticCodes.js';
@@ -163,19 +164,15 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 			// Start analysis tracking using base class method
 			this.startAnalysisTracking(analysisId, method, 'wasm', null, argsPreview);
 
-			// Generate cache key for this analysis
-			const cacheKey = generateAnalysisKey(
-				method,
-				`${fastaData.length}_${treeData.length}`,
-				config
-			);
+			// Content-addressed key: alignment, tree, method, options and engine version. A null key
+			// (no Web Crypto) skips the cache instead of risking a collision.
+			const cacheKey = await buildWasmCacheKey(method, config, fastaData, treeData);
+			const compute = () =>
+				this.executeWasmAnalysis(analysisId, method, config, fastaData, treeData);
 
-			// Try to get result from cache or compute it
-			const result = await getCachedOrCompute(
-				cacheKey,
-				() => this.executeWasmAnalysis(analysisId, method, config, fastaData, treeData),
-				30 * 60 * 1000 // 30 minute cache
-			);
+			const result = cacheKey
+				? await getCachedOrCompute(cacheKey, compute, 30 * 60 * 1000) // 30 minute cache
+				: { ...(await compute()), cached: false };
 
 			// Complete the analysis
 			await this.completeAnalysis(analysisId, true, result.json || result);
