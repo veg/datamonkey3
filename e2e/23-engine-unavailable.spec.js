@@ -35,7 +35,7 @@ async function expectBackendDispatch(page, socket) {
 	// The starting tree was inferred in JavaScript and covers exactly those eight sequences.
 	expect(payload.tree).toMatch(/^\(.*\);$/);
 	expect(payload.tree.match(/[A-Za-z]+:/g)).toHaveLength(8);
-	expect(payload.job.id).toMatch(/^FEL-/);
+	expect(payload.job.id).toMatch(/^fel-[0-9a-f-]{36}$/);
 }
 
 test.describe('Engine unavailable', () => {
