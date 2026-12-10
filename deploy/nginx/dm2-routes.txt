@@ -41,6 +41,7 @@ GET /contrast_fel/:id/fasta
 GET /contrast_fel/:id/info
 GET /contrast_fel/:id/log.txt
 GET /contrast_fel/:id/original_file/:name
+GET /contrast_fel/:id/results
 GET /contrast_fel/:id/select-foreground
 GET /contrast_fel/usage
 GET /copyright_notice

@@ -33,7 +33,7 @@ const DM2_ROUTES_JS =
 	join(homedir(), 'projects/programming/datamonkey-js/config/routes.js');
 
 describe('parseRoutes', () => {
-	it('reads active routes and skips commented-out ones', () => {
+	it('reads active routes, including wrapped calls, and skips commented-out ones', () => {
 		const src = [
 			'  app.get("/fel", fel.form);',
 			"  app.post('/fel/:id/select-foreground', fel.invoke);",
@@ -45,7 +45,8 @@ describe('parseRoutes', () => {
 		].join('\n');
 		expect(parseRoutes(src)).toEqual([
 			{ verb: 'GET', path: '/fel' },
-			{ verb: 'POST', path: '/fel/:id/select-foreground' }
+			{ verb: 'POST', path: '/fel/:id/select-foreground' },
+			{ verb: 'GET', path: '/contrast_fel/:id/results' }
 		]);
 	});
 });

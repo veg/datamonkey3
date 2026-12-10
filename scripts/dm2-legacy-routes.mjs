@@ -5,7 +5,8 @@
  */
 import { DM3_LANDING_METHODS, LEGACY_SEGMENTS } from '../src/lib/config/legacyRoutes.js';
 
-const ROUTE_RE = /^\s*app\.(get|post|put|delete|all|use)\(\s*["']([^"']+)["']/;
+// `\s*` after the paren also matches a path that sits on the next line (prettier wraps long calls).
+const ROUTE_RE = /^[ \t]*app\.(get|post|put|delete|all|use)\(\s*["']([^"']+)["']/gm;
 
 /**
  * Active routes in routes.js as `{ verb, path }`. Commented-out lines (the disabled PRIME routes)
@@ -13,10 +14,7 @@ const ROUTE_RE = /^\s*app\.(get|post|put|delete|all|use)\(\s*["']([^"']+)["']/;
  */
 export function parseRoutes(source) {
 	const routes = [];
-	for (const line of source.split('\n')) {
-		const m = ROUTE_RE.exec(line);
-		if (m) routes.push({ verb: m[1].toUpperCase(), path: m[2] });
-	}
+	for (const m of source.matchAll(ROUTE_RE)) routes.push({ verb: m[1].toUpperCase(), path: m[2] });
 	return routes;
 }
 
