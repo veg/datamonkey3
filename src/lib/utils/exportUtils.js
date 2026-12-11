@@ -224,15 +224,14 @@ function convertSelectionAnalysisToCSV(data) {
 }
 
 /**
- * Export analysis results as a shareable URL
+ * Link to a backend result that anyone holding it can open, served from the backend by job id.
+ * Only meaningful for permalink-format ids (see utils/jobId.js).
  *
- * @param {string} analysisId - The ID of the analysis
- * @returns {string} A shareable URL
+ * @param {string} jobId - The backend job id
+ * @returns {string} An absolute URL
  */
-export function createShareableLink(analysisId) {
-	// Create an absolute URL to the analysis page
-	const baseUrl = window.location.origin;
-	return `${baseUrl}/analysis/${analysisId}`;
+export function createShareableLink(jobId) {
+	return `${window.location.origin}/results/${jobId}`;
 }
 
 /**

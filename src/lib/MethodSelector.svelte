@@ -3,12 +3,14 @@
 	import { createEventDispatcher, onMount } from 'svelte';
 	import { backendConnectivity } from '../stores/backendConnectivity.js';
 	import { analysisConfig } from '../stores/analysisConfig.js';
+	import { engineStatus } from '../stores/engine.js';
 	import { METHOD_ADVANCED_OPTIONS } from './config/methodAdvancedOptions.js';
 	import { fileMetricsStore } from '../stores/fileInfo';
 	import { treeStore } from '../stores/tree';
 	import BranchSelector from './BranchSelector.svelte';
 	import RunOutlook from './RunOutlook.svelte';
 	import RunStrip from './RunStrip.svelte';
+	import LegacyMethodsCard from './LegacyMethodsCard.svelte';
 	import { analysisStore } from '../stores/analyses';
 	import { currentFile, revalidatingFileId } from '../stores/fileInfo';
 	import { treeHasBranchLengths } from './services/prescreen/scope.js';
@@ -20,6 +22,7 @@
 	// constants — see the note at the top of that file.
 	import { describeCallMode, CALL_DEFAULTS } from './services/axomeme/callModes.js'; // Shared with the Data tab, which needs to turn datareader's gencodeid back into a name.
 	import { GENETIC_CODES } from './config/geneticCodes.js';
+	import { dataTypeFromFileInfo, methodDataTypeIssue, DATA_TYPE_LABELS } from './utils/dataType.js';
 
 	export let methodConfig;
 	export let runMethod = null;
@@ -123,7 +126,7 @@
 			name: 'FADE',
 			fullName: 'FUBAR Approach to Directional Evolution',
 			shortDescription: 'Detect directional selection',
-			supported: false
+			supported: true
 		},
 		relax: {
 			name: 'RELAX',
@@ -162,6 +165,11 @@
 	let geneticCode = 'Universal';
 	let geneticCodeId = 0; // For matching HyPhy numeric codes
 	let executionMode = 'local'; // 'local' or 'backend'
+	// Local execution needs the in-browser HyPhy engine, except for AxoMEME, which scores with its
+	// own ONNX runtime. When the engine failed to load, Local is switched off for the rest and the
+	// default moves to the backend.
+	$: engineUnavailable = $engineStatus.status === 'unavailable';
+	$: localAvailable = !engineUnavailable || selectedMethod?.toLowerCase() === 'axomeme';
 	// Has the user touched the execution-mode radios for the method+file currently on screen? The
 	// advice below may move the radio, but only until someone disagrees with it: an estimate is a
 	// curve fitted at R² ≈ 0.63, a click is a decision, and the decision wins.
@@ -200,6 +208,8 @@
 	//     started now would submit the user's original blob — the alignment they just edited away.
 	$: revalidatingThisFile =
 		Boolean($revalidatingFileId) && $revalidatingFileId === $currentFile?.id;
+	// Backend selected and unreachable, with no local engine to fall back on: nothing could run.
+	$: noRunPath = executionMode === 'backend' && !$backendConnectivity.isConnected;
 	$: runBlockedReason = revalidatingThisFile
 		? 'Re-checking your edited alignment…'
 		: sameMethodRunning
@@ -331,6 +341,20 @@
 	$: noGeneticCode = Boolean(
 		currentMethod?.config?.noGeneticCode || currentMethod?.config?.browserOnly
 	);
+
+	// What the file on screen was read as (codon, non-coding nucleotide or protein), taken from the
+	// datareader result that is stored with it. It decides which methods can run and whether a
+	// genetic code applies at all. Null until a file has been read.
+	$: fileDataType = dataTypeFromFileInfo($fileMetricsStore?.FILE_INFO);
+	// The code the file was read under. Null with no file, which methodDataTypeIssue treats as "nothing
+	// to contradict yet". AxoMEME is unavailable for any non-Universal code (its tokenizer and model
+	// are Universal-only); the dropdown option, the warning and the Run button all follow from this.
+	$: fileGeneticCodeId =
+		$fileMetricsStore?.FILE_INFO == null
+			? null
+			: Number($fileMetricsStore.FILE_INFO.gencodeid ?? 0);
+	$: dataTypeIssue = methodDataTypeIssue(selectedMethod, fileDataType, fileGeneticCodeId);
+	$: genCodeNotApplicable = fileDataType !== null && fileDataType !== 'codon';
 	// Keep the reported mode honest for analytics and the run-started toast — but REMEMBER what the
 	// user chose and give it back.
 	//
@@ -385,8 +409,14 @@
 	// Safety rail, and it fixes something older than the advice: pick Backend, lose the socket, and
 	// the radio greys out while executionMode stays 'backend' — the run then throws "Backend server is
 	// not connected" (AnalyzeTab.svelte:215-217) with a disabled radio still claiming to be selected.
-	$: if (!$backendConnectivity.isConnected && executionMode === 'backend') {
+	$: if (!$backendConnectivity.isConnected && executionMode === 'backend' && localAvailable) {
 		executionMode = 'local';
+	}
+	// The mirror rail: with no local engine, Local must not stay selected. This runs after the one
+	// above on purpose, so with neither engine nor server the radio rests on Backend, where the
+	// "Server unavailable" message and the disabled Run button explain what is wrong.
+	$: if (!localAvailable && executionMode !== 'backend') {
+		executionMode = 'backend';
 	}
 	// Only true while the recommendation is actually in force. The advice sentence itself never claims
 	// which radio is selected, because the user may have clicked Local a second ago.
@@ -690,13 +720,19 @@
 			<select bind:value={selectedMethod} class="method-dropdown" data-testid="method-dropdown">
 				<option value={null}>Select an analysis method</option>
 				{#each availableMethods as method}
-					<option value={method.id} disabled={!method.info.supported}>
+					<option
+						value={method.id}
+						disabled={!method.info.supported ||
+							Boolean(methodDataTypeIssue(method.id, fileDataType, fileGeneticCodeId))}
+					>
 						{method.info.name} - {method.info.fullName}
 						{#if method.info.beta}(Beta){/if}
-						{#if !method.info.supported}(Coming Soon){/if}
+						{#if !method.info.supported}(Coming Soon){:else if methodDataTypeIssue(method.id, fileDataType, fileGeneticCodeId)}{#if fileDataType === 'codon'}(Universal
+								genetic code only){:else}(not available for {DATA_TYPE_LABELS[fileDataType]} data){/if}{/if}
 					</option>
 				{/each}
 			</select>
+			<LegacyMethodsCard variant="compact" />
 		</div>
 
 		<!-- What a Re-run actually brought back. Built from the restored values, never from a fixed
@@ -754,6 +790,7 @@
 							bind:group={executionMode}
 							value="local"
 							class="execution-mode-radio"
+							disabled={!localAvailable}
 							on:change={() => (executionModeTouched = true)}
 						/>
 						<div class="execution-mode-content">
@@ -762,9 +799,13 @@
 							     measured and disagreed with. Where there is a fitted equation, say the number;
 							     where there is not, say the consequence, which is true either way. -->
 							<div class="execution-mode-desc">
-								{advice.local
-									? `${advice.local.description} in this tab`
-									: 'Runs in this tab — it must stay open'}
+								{#if !localAvailable}
+									Unavailable: the in-browser engine did not load
+								{:else}
+									{advice.local
+										? `${advice.local.description} in this tab`
+										: 'Runs in this tab — it must stay open'}
+								{/if}
 							</div>
 						</div>
 					</label>
@@ -791,6 +832,12 @@
 						</div>
 					</label>
 				</div>
+				{#if !localAvailable}
+					<p class="execution-mode-advice" data-testid="local-unavailable-notice">
+						Local execution is off: {$engineStatus.reason}
+						{#if $backendConnectivity.isConnected}Runs go to the backend server.{/if}
+					</p>
+				{/if}
 				{#if $backendConnectivity.isConnected && advice.advice}
 					<p class="execution-mode-advice" data-testid="execution-mode-advice">
 						{advice.advice}{#if autoSelectedBackend}
@@ -804,7 +851,14 @@
 						     competing box next to it. The two branches are mutually exclusive, so the testid
 						     stays unique on the page. -->
 						<div class="warning-lines">
-							<span>Server temporarily unavailable. Please use Local mode.</span>
+							{#if localAvailable}
+								<span>Server temporarily unavailable. Please use Local mode.</span>
+							{:else}
+								<span data-testid="no-run-path"
+									>Server temporarily unavailable, and Local execution is unavailable too. You can
+									keep working with your data and run once the server is back.</span
+								>
+							{/if}
 							{#if advice.advice}
 								<p class="execution-mode-advice" data-testid="execution-mode-advice">
 									{advice.advice}
@@ -846,7 +900,11 @@
 						<span class="options-label">Essential</span>
 					</div>
 
-					{#if noGeneticCode}
+					{#if genCodeNotApplicable}
+						<p class="browser-only-note" data-testid="genetic-code-not-applicable">
+							This file was read as {DATA_TYPE_LABELS[fileDataType]} data, so no genetic code applies.
+						</p>
+					{:else if noGeneticCode}
 						<p class="browser-only-note">
 							This model reads the standard genetic code. It cannot be changed for this method, in
 							the browser or on the server.
@@ -1062,6 +1120,12 @@
 	<!-- Run Analysis Button - Always at bottom -->
 	{#if selectedMethod}
 		<div class="run-analysis-container">
+			{#if dataTypeIssue}
+				<div class="branch-validation-warning" data-testid="data-type-warning">
+					<AlertTriangle class="warning-icon" />
+					<span>{dataTypeIssue}</span>
+				</div>
+			{/if}
 			{#if selectedMethod?.toLowerCase() === 'relax' && !relaxBranchesValid}
 				<div class="branch-validation-warning">
 					<AlertTriangle class="warning-icon" />
@@ -1087,11 +1151,14 @@
 				on:click={runAnalysis}
 				disabled={!selectedMethod ||
 					!currentMethod?.info.supported ||
+					Boolean(dataTypeIssue) ||
 					isSubmitting ||
 					Boolean(runBlockedReason) ||
+					noRunPath ||
 					!relaxBranchesValid ||
 					!contrastFelBranchesValid}
-				title={runBlockedReason ?? ''}
+				title={runBlockedReason ??
+					(noRunPath ? 'The backend server is unreachable and Local execution is unavailable' : '')}
 				data-testid="run-analysis-btn"
 			>
 				{#if isSubmitting}

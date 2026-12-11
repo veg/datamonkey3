@@ -3,29 +3,20 @@
 	import { analysisStore } from '../stores/analyses';
 	import { persistentFileStore } from '../stores/fileInfo';
 	import ExportPanel from './ExportPanel.svelte';
-	import AxomemeResults from './AxomemeResults.svelte';
+	import ShareResultButton from './ShareResultButton.svelte';
+	import GardHandoff from './GardHandoff.svelte';
 	import AnalysisProgress from './AnalysisProgress.svelte';
 	import { safeParseJSON } from './utils/jsonUtils';
 	import { formatArguments, formatLogTail, buildDiagnostics } from './utils/analysisDiagnostics.js';
-	import {
-		FelVisualization as HyphyScopeFel,
-		SimpleFelVisualization,
-		MemeVisualization,
-		BustedVisualization,
-		RelaxVisualization,
-		SlacVisualization,
-		BgmVisualization,
-		FadeVisualization,
-		GardVisualization,
-		FubarVisualization,
-		PrimeVisualization
-	} from 'hyphy-scope';
-	import AbsrelVisualizationWrapper from './AbsrelVisualizationWrapper.svelte';
-	import FubarVisualizationWrapper from './FubarVisualizationWrapper.svelte';
-	import MultiHitVisualizationWrapper from './MultiHitVisualizationWrapper.svelte';
+	import { getHyphyScopeVisualization } from './utils/viewerComponents.js';
 	import { Server, Monitor } from 'lucide-svelte';
 
 	export let analysisId = null;
+	// Server-backed mode (/results/<jobId>): a result document and its method are passed in directly,
+	// and nothing is read from IndexedDB.
+	export let result = null;
+	export let method = null;
+	$: direct = !!(result && method);
 
 	let analysis = null;
 	let file = null;
@@ -33,7 +24,7 @@
 	let loading = true;
 	let error = null;
 
-	$: if (analysisId) {
+	$: if (analysisId && !direct) {
 		loadAnalysis(analysisId);
 	}
 
@@ -62,7 +53,8 @@
 			// Get file metadata
 			file = $persistentFileStore.files.find((f) => f.id === analysis.fileId);
 
-			if (!file) {
+			// An imported result (opened from a .json) has no alignment behind it by design.
+			if (!file && !analysis.metadata?.imported) {
 				error = 'Associated file not found';
 				loading = false;
 				return;
@@ -107,56 +99,10 @@
 		return new Date(timestamp).toLocaleString();
 	}
 
-	// Get the appropriate hyphy-scope visualization component based on method
-	function getHyphyScopeVisualization(method) {
-		const methodLower = method.toLowerCase();
-		switch (methodLower) {
-			case 'fel':
-			case 'contrast-fel':
-				return HyphyScopeFel;
-			case 'axomeme':
-				// Not a hyphy-scope visualiser — AxoMEME emits per-site predictions rather than a HyPhy
-				// results document — but it renders through the same slot, which takes any component
-				// accepting `data`.
-				return AxomemeResults;
-			case 'meme':
-				return MemeVisualization;
-			case 'absrel':
-			case 'abserel':
-				return AbsrelVisualizationWrapper;
-			case 'busted':
-				return BustedVisualization;
-			case 'relax':
-				return RelaxVisualization;
-			case 'slac':
-				return SlacVisualization;
-			case 'fubar':
-			case 'b-still':
-			case 'bstill':
-				return FubarVisualizationWrapper;
-			case 'bgm':
-				return BgmVisualization;
-			case 'fade':
-				return FadeVisualization;
-			case 'gard':
-				return GardVisualization;
-			case 'multi-hit':
-			case 'multihit':
-				return MultiHitVisualizationWrapper;
-			case 'nrm':
-				// NRM doesn't have a hyphy-scope visualization yet - will fall back to raw results
-				return null;
-			case 'prime':
-				return PrimeVisualization;
-			default:
-				return null;
-		}
-	}
-
 	$: hyphyScopeComponent = analysis?.method ? getHyphyScopeVisualization(analysis.method) : null;
 
 	// Subscribe to store changes to auto-update when analysis status changes
-	$: if (analysisId && $analysisStore.analyses) {
+	$: if (analysisId && !direct && $analysisStore.analyses) {
 		// Find the current analysis in the store
 		const storeAnalysis = $analysisStore.analyses.find((a) => a.id === analysisId);
 		if (
@@ -190,15 +136,35 @@
 		}
 	}
 
+	$: directComponent = direct ? getHyphyScopeVisualization(method) : null;
+
 	onMount(() => {
-		if (analysisId) {
+		if (analysisId && !direct) {
 			loadAnalysis(analysisId);
 		}
 	});
 </script>
 
 <div class="analysis-viewer" data-testid="analysis-viewer">
-	{#if loading}
+	{#if direct}
+		<div class="hyphy-scope-container mb-6">
+			<div class="mb-4 rounded-lg bg-white p-4 shadow-sm">
+				<h3 class="mb-4 text-lg font-semibold">{method.toUpperCase()} Analysis Visualization</h3>
+				{#if directComponent}
+					<svelte:component this={directComponent} data={result} />
+				{:else}
+					<!-- No visualisation for this method (NRM): the raw document is the result view. -->
+					<div class="json-display">
+						<pre class="max-h-96 overflow-auto bg-surface-sunken p-2 text-sm">{JSON.stringify(
+								result,
+								null,
+								2
+							)}</pre>
+					</div>
+				{/if}
+			</div>
+		</div>
+	{:else if loading}
 		<div class="flex flex-col items-center justify-center p-8">
 			<div class="loader mb-4"></div>
 			<p>Loading analysis results...</p>
@@ -217,11 +183,15 @@
 			<h3 class="mb-2 text-lg font-semibold text-text-rich">Something went wrong</h3>
 			<p class="max-w-md text-status-error-text">{error}</p>
 		</div>
-	{:else if analysis && file}
+	{:else if analysis && (file || analysis.metadata?.imported)}
 		<div class="analysis-container">
 			<!-- Export panel with options. Gated on a completed run: offering "Download JSON" for a failed
 			     analysis exports nothing and implies results exist. -->
 			{#if analysis.status === 'completed'}
+				<ShareResultButton {analysis} />
+				{#if analysis.method?.toLowerCase() === 'gard'}
+					<GardHandoff {analysis} {file} result={resultData} />
+				{/if}
 				<ExportPanel {analysisId} />
 			{/if}
 
@@ -230,7 +200,15 @@
 					<h2 class="text-xl font-bold text-text-rich">{analysis.method.toUpperCase()} Analysis</h2>
 				</div>
 				<div class="text-sm text-text-slate">
-					<p>File: {file.filename}</p>
+					{#if file}
+						<p>File: {file.filename}</p>
+					{:else}
+						<p data-testid="imported-source">
+							Imported result{analysis.metadata?.sourceName
+								? `: ${analysis.metadata.sourceName}`
+								: ''}
+						</p>
+					{/if}
 					<p>
 						Status:
 						<span
@@ -248,7 +226,9 @@
 					<p>
 						Execution:
 						<span class="font-medium">
-							{#if analysis.metadata?.executionMode === 'backend'}
+							{#if analysis.metadata?.executionMode === 'imported'}
+								<span class="text-text-slate">Imported from a result file</span>
+							{:else if analysis.metadata?.executionMode === 'backend'}
 								<span class="inline-flex items-center text-status-info">
 									<Server class="mr-1 h-3 w-3" />
 									Server

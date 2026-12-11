@@ -7,10 +7,13 @@ import { BaseAnalysisRunner } from './BaseAnalysisRunner.js';
 import { aioliStore } from '../../stores/aioli.js';
 import { toastStore } from '../../stores/toast.js';
 import { get } from 'svelte/store';
-import { getCachedOrCompute, generateAnalysisKey } from '../utils/cacheUtils.js';
+import { getCachedOrCompute } from '../utils/cacheUtils.js';
+import { buildWasmCacheKey } from '../utils/analysisCacheKey.js';
 import { sanitizeSequenceNames } from '../utils/fastaValidation.js';
 import { safeParseJSON } from '../utils/jsonUtils.js';
 import { canonicalGeneticCodeName } from '../config/geneticCodes.js';
+import { dataTypeFromFileInfo, hyphyDataTypeArg } from '../utils/dataType.js';
+import { fileMetricsStore } from '../../stores/fileInfo.js';
 
 /**
  * hyphy-analyses custom analyses that are NOT packed into the WASM /res/ image.
@@ -120,7 +123,14 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 	/**
 	 * Run analysis using WebAssembly
 	 */
-	async runAnalysis(method, config, fastaData, treeData, fileId = null) {
+	/**
+	 * @param {object} [inputOptions]
+	 * @param {boolean} [inputOptions.partitioned] fastaData is the original multi-partition NEXUS;
+	 *   it is sent to HyPhy untouched (no tree stripping, no renaming) so its CHARSETs survive.
+	 * @param {boolean} [inputOptions.useFileTrees] additionally send no --tree, so HyPhy reads one
+	 *   tree per partition from the NEXUS TREES block. treeData is then ignored.
+	 */
+	async runAnalysis(method, config, fastaData, treeData, fileId = null, inputOptions = {}) {
 		console.log('🚀 WasmAnalysisRunner.runAnalysis called with:', {
 			method,
 			fastaDataLength: fastaData?.length || 0,
@@ -142,7 +152,7 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 		}
 
 		// Validate input using base class method (includes codon alignment check)
-		this.validateInput(fastaData, treeData, method, config);
+		this.validateInput(fastaData, treeData, method, config, inputOptions);
 
 		// Ensure WASM is initialized
 		await this.initialize();
@@ -156,24 +166,36 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 
 		try {
 			// Build arguments preview for tracking (before actual execution)
-			const argsPreview = this.buildArgumentsPreview(method, config, treeData);
+			const argsPreview = this.buildArgumentsPreview(
+				method,
+				config,
+				inputOptions.useFileTrees ? '' : treeData
+			);
 
 			// Start analysis tracking using base class method
 			this.startAnalysisTracking(analysisId, method, 'wasm', null, argsPreview);
 
-			// Generate cache key for this analysis
-			const cacheKey = generateAnalysisKey(
+			// Content-addressed key: alignment, tree, method, options and engine version. A null key
+			// (no Web Crypto) skips the cache instead of risking a collision.
+			const cacheKey = await buildWasmCacheKey(
 				method,
-				`${fastaData.length}_${treeData.length}`,
-				config
+				// partitioned/useFileTrees change what HyPhy is given, so they are part of the key
+				{
+					...config,
+					__input: {
+						partitioned: !!inputOptions.partitioned,
+						useFileTrees: !!inputOptions.useFileTrees
+					}
+				},
+				fastaData,
+				treeData
 			);
+			const compute = () =>
+				this.executeWasmAnalysis(analysisId, method, config, fastaData, treeData, inputOptions);
 
-			// Try to get result from cache or compute it
-			const result = await getCachedOrCompute(
-				cacheKey,
-				() => this.executeWasmAnalysis(analysisId, method, config, fastaData, treeData),
-				30 * 60 * 1000 // 30 minute cache
-			);
+			const result = cacheKey
+				? await getCachedOrCompute(cacheKey, compute, 30 * 60 * 1000) // 30 minute cache
+				: { ...(await compute()), cached: false };
 
 			// Complete the analysis
 			await this.completeAnalysis(analysisId, true, result.json || result);
@@ -199,16 +221,26 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 	/**
 	 * Execute the actual WASM analysis
 	 */
-	async executeWasmAnalysis(analysisId, method, config, fastaData, treeData) {
+	async executeWasmAnalysis(analysisId, method, config, fastaData, treeData, inputOptions = {}) {
 		const cliObj = get(aioliStore);
 
 		this.updateProgress(analysisId, 'mounting', 10, 'Preparing analysis files...');
 
-		// Strip any embedded trees from alignment data (NEXUS or FASTA)
-		const cleanedFastaData = stripEmbeddedTrees(fastaData);
+		// A partitioned NEXUS goes to HyPhy as the user wrote it: stripping its TREES block would
+		// discard the per-partition trees, and the renaming below only understands FASTA headers.
+		// HyPhy reads the file's names and trees the same way, so they agree with each other.
+		let sanitizedFasta;
+		let sanitizedTree;
+		if (inputOptions.partitioned) {
+			sanitizedFasta = fastaData;
+			sanitizedTree = inputOptions.useFileTrees ? '' : treeData;
+		} else {
+			// Strip any embedded trees from alignment data (NEXUS or FASTA)
+			const cleanedFastaData = stripEmbeddedTrees(fastaData);
 
-		// Sanitize sequence names to remove characters invalid in Newick format
-		const { sanitizedFasta, sanitizedTree } = sanitizeSequenceNames(cleanedFastaData, treeData);
+			// Sanitize sequence names to remove characters invalid in Newick format
+			({ sanitizedFasta, sanitizedTree } = sanitizeSequenceNames(cleanedFastaData, treeData));
+		}
 
 		// Create temporary file from cleaned FASTA data
 		const inputFile = new File([sanitizedFasta], 'user.nex', { type: 'text/plain' });
@@ -279,6 +311,12 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 			args.push('--output', `${inputFiles[0]}.NRM.json`);
 		}
 
+		// Contrast-FEL's batch file defaults its output to <alignment>.FEL.json, but the result
+		// is downloaded below as <alignment>.CONTRAST-FEL.json, so name the file explicitly.
+		if (method.toLowerCase() === 'contrast-fel') {
+			args.push('--output', `${inputFiles[0]}.CONTRAST-FEL.json`);
+		}
+
 		// Map configuration parameters to HyPhy command line arguments
 		for (const [key, value] of Object.entries(config)) {
 			if (
@@ -339,6 +377,18 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 					const codeName = canonicalGeneticCodeName(String(value));
 					console.log('🧬 WASM - Using genetic code:', codeName);
 					args.push('--code', codeName);
+				} else if (key === 'datatype') {
+					// GARD's data type. HyPhy's option is called `type`, and it spells protein
+					// 'amino-acid'; passing `--datatype` left GARD reading every file as nucleotides.
+					args.push('--type', hyphyDataTypeArg(String(value)));
+				} else if (key === 'posteriorMethod') {
+					// FADE's estimator. The key cannot be `method`: that name is the analysis itself and is
+					// skipped above.
+					args.push('--method', String(value));
+				} else if (key === 'concentrationParameter') {
+					// FADE declares this one with an underscore, so the kebab-case fall-through would
+					// send a flag HyPhy does not know.
+					args.push('--concentration_parameter', String(value));
 				} else if (key === 'srv') {
 					// Synonymous rate variation
 					args.push('--srv', String(value));
@@ -440,9 +490,12 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 		// Flags are their own argv tokens now, so an exact match is both correct and cheaper
 		// than the substring scan this used to do.
 		if (method.toLowerCase() === 'bgm') {
-			// BGM requires explicit data type specification
+			// BGM requires explicit data type specification: whatever datareader read the file as.
 			if (!args.includes('--type')) {
-				args.push('--type', 'codon');
+				args.push(
+					'--type',
+					hyphyDataTypeArg(dataTypeFromFileInfo(get(fileMetricsStore)?.FILE_INFO))
+				);
 			}
 			// BGM requires branches specification
 			if (!args.includes('--branches')) {
@@ -634,6 +687,10 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 					const codeName = canonicalGeneticCodeName(String(value));
 					console.log('🧬 WASM - Using genetic code:', codeName);
 					args.push('--code', codeName);
+				} else if (key === 'datatype') {
+					// GARD's data type. HyPhy's option is called `type`, and it spells protein
+					// 'amino-acid'; passing `--datatype` left GARD reading every file as nucleotides.
+					args.push('--type', hyphyDataTypeArg(String(value)));
 				} else if (key === 'srv') {
 					// Synonymous rate variation
 					args.push('--srv', String(value));
@@ -723,9 +780,12 @@ class WasmAnalysisRunner extends BaseAnalysisRunner {
 
 		// Add method-specific default arguments for BGM (preview version)
 		if (method.toLowerCase() === 'bgm') {
-			// BGM requires explicit data type specification
+			// BGM requires explicit data type specification: whatever datareader read the file as.
 			if (!args.includes('--type')) {
-				args.push('--type', 'codon');
+				args.push(
+					'--type',
+					hyphyDataTypeArg(dataTypeFromFileInfo(get(fileMetricsStore)?.FILE_INFO))
+				);
 			}
 			// BGM requires branches specification
 			if (!args.includes('--branches')) {

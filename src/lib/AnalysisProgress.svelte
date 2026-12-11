@@ -4,7 +4,7 @@
 	import { onDestroy, tick } from 'svelte';
 	import { slide } from 'svelte/transition';
 	import { quintOut } from 'svelte/easing';
-	import { marked } from 'marked';
+	import { renderLogMarkdown } from './utils/safeMarkdown.js';
 
 	// Optional prop to specify which analysis to show progress for
 	export let analysisId = null;
@@ -58,14 +58,6 @@
 			}
 		};
 	}
-
-	// Configure marked for security and custom rendering
-	marked.setOptions({
-		gfm: true, // GitHub Flavored Markdown
-		breaks: true, // Convert \n to <br>
-		headerIds: false, // Don't add IDs to headers (for security)
-		mangle: false // Don't mangle email links
-	});
 
 	// Duration for which to show the completed message before hiding
 	export let completedMessageDuration = 5000; // 5 seconds
@@ -282,7 +274,7 @@
 
 		return {
 			isMarkdown: true, // Always use Markdown processing for consistent formatting
-			html: marked.parse(enhancedMessage),
+			html: renderLogMarkdown(enhancedMessage),
 			plainText: message
 		};
 	}

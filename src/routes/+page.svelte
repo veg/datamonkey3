@@ -3,7 +3,14 @@
 	import { get } from 'svelte/store';
 	import { browser } from '$app/environment';
 	import { page } from '$app/stores';
+	import { goto } from '$app/navigation';
 	import { aioliStore } from '../stores/aioli';
+	import {
+		markEngineReady,
+		markEngineUnavailable,
+		webAssemblySupported
+	} from '../stores/engine.js';
+	import { readAlignmentWithoutEngine } from '../lib/utils/engineFreeReader.js';
 	import {
 		alignmentFileStore,
 		fileMetricsStore,
@@ -14,6 +21,21 @@
 	import { uniqueFilename, resetFileInput } from '../lib/utils/fileIdentity.js';
 	import { applyAlignmentEdits } from '../lib/utils/alignmentEdits.js';
 	import { validateCodonAlignment, isJSParseableFormat } from '../lib/utils/fastaValidation.js';
+	import {
+		MAX_RESULT_BYTES,
+		NOT_JSON_MESSAGE,
+		classifyResultText,
+		fetchResultText,
+		isJsonFile
+	} from '../lib/utils/resultImport.js';
+	import {
+		resolveUploadSpec,
+		datareaderParams,
+		dataTypeFromFileInfo,
+		codonFailureHint
+	} from '../lib/utils/dataType.js';
+	import { uploadSpec } from '../stores/uploadSpec.js';
+	import { GENETIC_CODES } from '../lib/config/geneticCodes.js';
 	import {
 		analysisStore,
 		currentAnalysis,
@@ -27,7 +49,9 @@
 	import { resolveSelectedAnalysis } from '../lib/utils/analysisSelection.js';
 	import { trackEvent } from '../lib/utils/analytics.js';
 	import WalrusCard from '../lib/WalrusCard.svelte';
+	import LegacyMethodsCard from '../lib/LegacyMethodsCard.svelte';
 	import { toastStore } from '../stores/toast';
+	import { pendingScreenedFile } from '../stores/gardHandoff';
 	import Aioli from '@biowasm/aioli';
 	import TreeSelector from '../lib/TreeSelector.svelte';
 	import ErrorHandler from '../lib/ErrorHandler.svelte';
@@ -71,7 +95,8 @@
 	// Engine-load state. The HyPhy WASM engine is a ~6.4 MB download and the whole app is replaced by
 	// a spinner until it lands. Previously nothing caught a failure, so a mangled .wasm MIME type, a
 	// dropped connection or a partial cache all produced the same spinner that never ended, with no
-	// text to search for and no reason to retry. See issue #190.
+	// text to search for and no reason to retry. See issue #190. A failure now shows a notice above the
+	// normal page and turns off Local execution only (see stores/engine.js).
 	let engineError = null;
 	let engineSlow = false;
 	let engineWatchdog = null;
@@ -221,6 +246,21 @@
 	// restore has to be matched back to these or the <select> falls through to its placeholder.
 	const methodKeys = Object.keys(methodConfig);
 
+	// Handle ?method=FEL (the redirect target for DM2 landing paths such as /fel): preselect that
+	// method in the shared configuration store, which the method selector reads when it opens. An
+	// unknown value is ignored. The match is case-insensitive and restoreFrom maps it back to the
+	// dropdown's exact id.
+	let appliedMethodParam = null;
+	$: {
+		const methodParam = $page.url.searchParams.get('method');
+		if (methodParam && methodParam !== appliedMethodParam) {
+			appliedMethodParam = methodParam;
+			if (methodKeys.some((k) => k.toLowerCase() === methodParam.toLowerCase())) {
+				analysisConfig.restoreFrom({ method: methodParam }, methodKeys);
+			}
+		}
+	}
+
 	// WHICH ANALYSIS THE DETAIL PANE SHOWS.
 	//
 	// This is derived from the store, not held locally. There used to be a second copy —
@@ -260,6 +300,15 @@
 
 			if (!command) {
 				hyphyOut = `Error: Method ${methodName} is not implemented yet`;
+				return;
+			}
+
+			if (!cliObj) {
+				hyphyOut =
+					'Error: Local execution needs the in-browser engine, which is not available. Run this analysis on the backend server instead.';
+				toastStore.error(
+					'Local execution is unavailable because the in-browser engine did not load. Choose Backend Server.'
+				);
 				return;
 			}
 
@@ -572,6 +621,14 @@
 		engineSlow = false;
 		clearTimeout(engineWatchdog);
 
+		if (!webAssemblySupported()) {
+			engineError = new Error('This browser does not support WebAssembly.');
+			markEngineUnavailable(
+				'This browser does not support WebAssembly, which the in-browser engine needs.'
+			);
+			return false;
+		}
+
 		// The download continues; this only stops the user staring at an unlabelled spinner with no
 		// idea whether anything is still happening.
 		engineWatchdog = setTimeout(() => {
@@ -596,9 +653,16 @@
 			// Get HyPhy version
 			result = await cliObj.exec('hyphy --version');
 			hyphyOut = result.stdout;
+			markEngineReady();
 			return true;
 		} catch (err) {
 			engineError = err instanceof Error ? err : new Error(String(err));
+			// A half-built instance must not be mistaken for a working engine by the datareader.
+			cliObj = undefined;
+			aioliStore.set(null);
+			markEngineUnavailable(
+				"The in-browser analysis engine could not be downloaded. Some networks block or rewrite .wasm files, so analyses can't run in this browser."
+			);
 			console.error('Failed to load the HyPhy WASM engine:', err);
 			return false;
 		} finally {
@@ -626,12 +690,19 @@
 	}
 
 	onMount(async () => {
-		const engineReady = await initHyphyEngine();
-		if (!engineReady) {
-			// Show the error card rather than the spinner. Nothing below can work without the engine.
-			loading = false;
-			return;
-		}
+		// ?results_url=<url>: start the download now; it is opened below, once the stored history has
+		// loaded, so neither waits on the other.
+		const resultsUrl = browser ? $page.url.searchParams.get('results_url') : null;
+		const pendingResultText = resultsUrl
+			? fetchResultText(resultsUrl).then(
+					(text) => ({ text }),
+					(error) => ({ error })
+				)
+			: null;
+
+		// A failed engine disables Local execution and the HyPhy datareader only. Upload, method
+		// choice and backend submission do not need it, so the rest of startup runs regardless.
+		await initHyphyEngine();
 
 		// Load any previously saved files from browser storage
 		if (browser) {
@@ -706,8 +777,29 @@
 			}
 		}
 
+		if (pendingResultText) await openResultsUrl(resultsUrl, pendingResultText);
+
 		loading = false;
 	});
+
+	async function openResultsUrl(url, pending) {
+		const outcome = await pending;
+		let opened = false;
+		if (outcome.error) {
+			toastStore.error(`Could not open the result from the link. ${outcome.error.message}`);
+		} else {
+			let sourceName = url;
+			try {
+				sourceName = new URL(url).pathname.split('/').pop() || new URL(url).host;
+			} catch {
+				/* the fetch already validated the URL */
+			}
+			opened = await openResultText(outcome.text, { sourceName, sourceUrl: url });
+		}
+		// The parameter has done its job. Left in place, reloading would import the same result again.
+		await goto(opened ? '/?tab=results' : '/', { replaceState: true, noScroll: true });
+		if (!opened) changeTab('data');
+	}
 
 	let file;
 	let isStdOutVisible = false; // State for toggling stdout visibility
@@ -742,18 +834,69 @@
 		});
 	}
 
+	/**
+	 * Open classified result text as an imported result and show it.
+	 * @returns {Promise<boolean>} whether a result was opened; on false `validationError` says why
+	 */
+	async function openResultText(text, { sourceName = null, sourceUrl = null } = {}) {
+		const classified = classifyResultText(text);
+		if (classified.kind !== 'result') {
+			const details = classified.kind === 'not-json' ? NOT_JSON_MESSAGE : classified.reason;
+			validationError = {
+				code: 'RESULT-001',
+				message: 'Not a HyPhy result file',
+				details,
+				type: { code: 'RESULT-001', message: 'Not a HyPhy result file' }
+			};
+			trackEvent('result-import-rejected', { kind: classified.kind });
+			return false;
+		}
+		const id = await analysisStore.importResult(classified.method, classified.doc, {
+			sourceName,
+			sourceUrl
+		});
+		showAllHistory = true;
+		selectAnalysis(id);
+		changeTab('results');
+		trackEvent('result-imported', {
+			method: classified.method,
+			source: sourceUrl ? 'url' : 'file'
+		});
+		toastStore.success(
+			`Opened ${classified.method.toUpperCase()} result${sourceName ? ` from ${sourceName}` : ''}.`
+		);
+		return true;
+	}
+
+	async function openResultFile(picked) {
+		if (picked.size > MAX_RESULT_BYTES) {
+			validationError = {
+				code: 'RESULT-002',
+				message: 'Result file too large',
+				details: `Result files larger than ${Math.round(MAX_RESULT_BYTES / 1048576)} MB cannot be opened.`,
+				type: { code: 'RESULT-002', message: 'Result file too large' }
+			};
+			return;
+		}
+		await openResultText(await picked.text(), { sourceName: picked.name });
+	}
+
 	async function handleFileUpload(event) {
 		// Track which entry point fired this call and which awaited step we're on,
 		// so the file-validation-error catch can include both in telemetry.
-		const source = event.isSelection
-			? 'reselect'
-			: event.isDemo
-				? 'demo'
-				: event.isRepaired
-					? 'repair'
-					: event.isEdited
-						? 'edit'
-						: 'upload';
+		const source = event.isRecheck
+			? 'recheck'
+			: event.isSelection
+				? 'reselect'
+				: event.isDemo
+					? 'demo'
+					: event.isRepaired
+						? 'repair'
+						: event.isEdited
+							? 'edit'
+							: event.isGardHandoff
+								? 'gard-handoff'
+								: 'upload';
 		// Captured before the first await: the reset in `finally` needs the element even on the
 		// failure path, and by then `event` may be long gone from the caller's scope.
 		const inputEvent = event;
@@ -772,6 +915,23 @@
 			// but it means a stale error toast would otherwise outlive the file it describes.
 			// Successes are left alone: they link to a result that still exists.
 			toastStore.dismissWhere((t) => t.type === 'error' || t.type === 'warning');
+
+			// A HyPhy result JSON is not an alignment. Decide that before anything below touches the
+			// descriptor stores or IndexedDB, so opening a result never blanks the alignment on screen
+			// and never leaves the JSON behind in the file manager.
+			const picked = event.target?.files?.[0];
+			if (
+				picked &&
+				!event.isSelection &&
+				!event.isDemo &&
+				!event.isRepaired &&
+				!event.isEdited &&
+				isJsonFile(picked)
+			) {
+				currentStage = 'result-import';
+				await openResultFile(picked);
+				return;
+			}
 
 			// Reset tree state at the start of every file load. addTree only ever adds
 			// keys, so without this a usertree extracted from a previous alignment would
@@ -802,7 +962,9 @@
 					(a) => a.fileId === event.fileId && a.method === 'datareader' && a.status === 'completed'
 				);
 
-				if (existingAnalyses.length > 0) {
+				// A re-check exists to read the file again under a different data type or genetic
+				// code, so the stored result for the old choice must not be replayed.
+				if (existingAnalyses.length > 0 && !event.isRecheck) {
 					// Use the most recent completed analysis
 					const mostRecentAnalysis = existingAnalyses.sort((a, b) => b.createdAt - a.createdAt)[0];
 					console.log('Using existing DATAREADER analysis:', mostRecentAnalysis.id);
@@ -811,6 +973,8 @@
 					if (mostRecentAnalysis.result) {
 						try {
 							fileMetricsJSON = JSON.parse(mostRecentAnalysis.result);
+							syncUploadSpecFromFile(fileMetricsJSON);
+							applyFileGeneticCode(fileMetricsJSON);
 
 							// Set the file and its metrics in the store
 							fileMetricsStore.set(fileMetricsJSON);
@@ -864,7 +1028,12 @@
 				// edited alignment are all deliberate in-place replacements of a file the user just
 				// acted on — prompting there is noise, and for the edit case it would ask the user to
 				// confirm the replace they explicitly requested one click earlier.
-				const hooks = source === 'upload' ? { onConflict: promptForFileConflict } : {};
+				// The GARD hand-off is a file the user did not pick, so a name clash is theirs to
+				// resolve too: replacing a screened file in place would attach its old runs to new data.
+				const hooks =
+					source === 'upload' || source === 'gard-handoff'
+						? { onConflict: promptForFileConflict }
+						: {};
 				fileId = await persistentFileStore.uploadFile(file, metadata, hooks);
 
 				// 'Keep both' files the bytes under a new name. Keep the in-memory File in step so the
@@ -884,7 +1053,7 @@
 
 			let analysisId;
 
-			if (existingDatareaderAnalyses.length > 0 && event.isSelection) {
+			if (existingDatareaderAnalyses.length > 0 && event.isSelection && !event.isRecheck) {
 				// Use the existing analysis
 				analysisId = existingDatareaderAnalyses[0].id;
 				console.log('Using existing DATAREADER analysis:', analysisId);
@@ -893,6 +1062,8 @@
 				const existingAnalysis = await analysisStore.getAnalysis(analysisId);
 				if (existingAnalysis && existingAnalysis.result) {
 					fileMetricsJSON = JSON.parse(existingAnalysis.result);
+					syncUploadSpecFromFile(fileMetricsJSON);
+					applyFileGeneticCode(fileMetricsJSON);
 
 					// Set the file and its metrics in the store
 					fileMetricsStore.set(fileMetricsJSON);
@@ -937,176 +1108,198 @@
 			currentStage = 'mount';
 			const fileText = await file.text();
 
-			// Pre-flight codon check, BEFORE HyPhy runs. datareader.bf reads with the Universal
-			// codon table (genCodeID = 0) by default, so a length that is not a multiple of 3 or an
-			// in-frame stop codon is rejected here at upload — but with a raw HyPhy message the user
-			// cannot act on. validateCodonAlignment produces the clear, actionable report (site count
-			// not divisible by 3; in-frame stop codons in alignment columns) and throws it now, so the
-			// existing catch block classifies it ('not-codon-aligned' / 'stop-codons') and the file is
-			// never sent to HyPhy unnecessarily. Only for formats our JS parser recognizes (FASTA +
-			// NEXUS); PHYLIP/MEGA/CLUSTAL bypass this and defer to HyPhy, matching validateInput.
-			// Issues #140 and #206.
-			if (isJSParseableFormat(fileText)) {
-				const codonCheck = validateCodonAlignment(fileText, 0);
+			// What to read the file as: the user's data type and genetic code, with 'auto' resolved
+			// from the file's alphabet. This is the only place the choice becomes a number for
+			// datareader.bf (genCodeID: 0-11 codon code, -1 nucleotide, -2 amino acid).
+			const spec = resolveUploadSpec(fileText, $uploadSpec);
+
+			// Pre-flight codon check, BEFORE HyPhy runs, for codon data only. A length that is not a
+			// multiple of 3 or an in-frame stop codon is rejected here, under the CHOSEN genetic code
+			// (TGA is a stop in the Universal code and tryptophan in vertebrate mtDNA), with a clear,
+			// actionable report rather than a raw HyPhy message. It throws now, so the existing catch
+			// block classifies it ('not-codon-aligned' / 'stop-codons') and the file is never sent to
+			// HyPhy unnecessarily. Only for formats our JS parser recognizes (FASTA + NEXUS);
+			// PHYLIP/MEGA/CLUSTAL bypass this and defer to HyPhy, matching validateInput. Protein and
+			// non-coding nucleotide alignments have no reading frame to check. Issues #140 and #206.
+			if (spec.dataType === 'codon' && isJSParseableFormat(fileText)) {
+				const codonCheck = validateCodonAlignment(fileText, spec.geneticCodeId);
 				if (!codonCheck.valid) {
 					currentStage = 'preflight';
-					throw new Error(codonCheck.errors.join('\n'));
+					throw new Error([...codonCheck.errors, codonFailureHint()].join('\n'));
 				}
 			}
 
-			let inputFiles = await cliObj.mount([
-				{ name: 'user.nex', data: fileText },
-				{ name: 'datareader.bf', data: dataReader },
-				{ name: 'HyPhyGlobals.ibf', data: HyPhyGlobals },
-				{ name: 'chooseGeneticCode.def', data: chooseGeneticCode },
-				{ name: 'ReadDelimitedFiles.bf', data: ReadDelimitedFiles },
-				{ name: 'TreeTools.ibf', data: TreeTools },
-				{ name: 'NJ.bf', data: NJ },
-				{ name: 'PartitionReader.ibf', data: PartitionReader },
-				{ name: 'GrabBag.bf', data: GrabBag }
-			]);
+			if (!cliObj) {
+				// The HyPhy engine did not load (blocked download, no WebAssembly). Read the alignment in
+				// JavaScript instead, so the file can still be validated and sent to the backend.
+				currentStage = 'exec';
+				analysisStore.updateAnalysisProgressById(
+					analysisId,
+					'running',
+					40,
+					'Checking the alignment in your browser...'
+				);
+				fileMetricsJSON = readAlignmentWithoutEngine(fileText);
+			} else {
+				let inputFiles = await cliObj.mount([
+					{ name: 'user.nex', data: fileText },
+					{ name: 'datareader.bf', data: dataReader },
+					{ name: 'datareader_params.ibf', data: datareaderParams(spec.genCodeID) },
+					{ name: 'HyPhyGlobals.ibf', data: HyPhyGlobals },
+					{ name: 'chooseGeneticCode.def', data: chooseGeneticCode },
+					{ name: 'ReadDelimitedFiles.bf', data: ReadDelimitedFiles },
+					{ name: 'TreeTools.ibf', data: TreeTools },
+					{ name: 'NJ.bf', data: NJ },
+					{ name: 'PartitionReader.ibf', data: PartitionReader },
+					{ name: 'GrabBag.bf', data: GrabBag }
+				]);
 
-			// Run the datareader analysis
-			analysisStore.updateAnalysisProgressById(
-				analysisId,
-				'running',
-				40,
-				'Analyzing file structure...'
-			);
-			currentStage = 'exec';
-			// argv-array form: Aioli only splits on spaces when the second argument is null.
-			// The datareader takes no arguments with spaces today, but the array form is what a
-			// future `--code <name>` (see UX item 1.2) would need, and it costs nothing now.
-			result = await cliObj.exec('hyphy', ['LIBPATH=/res/', inputFiles[1]]);
-			hyphyOut = await result.stdout;
+				// Run the datareader analysis
+				analysisStore.updateAnalysisProgressById(
+					analysisId,
+					'running',
+					40,
+					'Analyzing file structure...'
+				);
+				currentStage = 'exec';
+				// argv-array form: Aioli only splits on spaces when the second argument is null.
+				// The datareader takes no arguments with spaces today, but the array form is what a
+				// future `--code <name>` (see UX item 1.2) would need, and it costs nothing now.
+				result = await cliObj.exec('hyphy', ['LIBPATH=/res/', inputFiles[1]]);
+				hyphyOut = await result.stdout;
 
-			// Extract meaningful error from HyPhy stdout for better error reporting
-			let hyphyError = null;
-			if (hyphyOut) {
-				const lines = hyphyOut.split('\n').filter((l) => l.trim());
-				const errorPatterns = [
-					/Expected \d+ sites?, but found \d+/,
-					/stop codons? found/i,
-					/not a valid/i,
-					/divisible by 3/i,
-					/at least 3 unique sequences/i,
-					/too large/i
-				];
-				for (const line of lines) {
-					if (errorPatterns.some((p) => p.test(line))) {
-						hyphyError = line.trim();
-						break;
+				// Extract meaningful error from HyPhy stdout for better error reporting
+				let hyphyError = null;
+				if (hyphyOut) {
+					const lines = hyphyOut.split('\n').filter((l) => l.trim());
+					const errorPatterns = [
+						/Expected \d+ sites?, but found \d+/,
+						/stop codons? found/i,
+						/not a valid/i,
+						/divisible by 3/i,
+						/at least 3 unique sequences/i,
+						/too large/i
+					];
+					for (const line of lines) {
+						if (errorPatterns.some((p) => p.test(line))) {
+							hyphyError = line.trim();
+							break;
+						}
+					}
+					if (!hyphyError) {
+						const errorLine = lines.find((l) => /^Error:/i.test(l.trim()));
+						if (errorLine) {
+							hyphyError = errorLine.trim().replace(/^Error:\s*/i, '');
+						}
 					}
 				}
-				if (!hyphyError) {
-					const errorLine = lines.find((l) => /^Error:/i.test(l.trim()));
-					if (errorLine) {
-						hyphyError = errorLine.trim().replace(/^Error:\s*/i, '');
+
+				// Check for tree-related messages in datareader output (not an error, just informational)
+				const hasTreeParsingMessage =
+					hyphyOut.includes('Illegal right hand side in call to Topology') ||
+					hyphyOut.includes('tree string is invalid') ||
+					hyphyOut.includes('Newick tree spec');
+
+				if (hasTreeParsingMessage) {
+					console.log('ℹ️ No valid tree found in file - will use inferred NJ tree');
+				}
+
+				// Log any error-like messages for debugging (but don't fail)
+				if (hyphyOut.includes('Error') || hyphyOut.includes('error')) {
+					const errorLines = hyphyOut
+						.split('\n')
+						.filter((line) => line.toLowerCase().includes('error'));
+					if (errorLines.length > 0) {
+						console.warn('HyPhy datareader messages:', errorLines);
 					}
 				}
-			}
 
-			// Check for tree-related messages in datareader output (not an error, just informational)
-			const hasTreeParsingMessage =
-				hyphyOut.includes('Illegal right hand side in call to Topology') ||
-				hyphyOut.includes('tree string is invalid') ||
-				hyphyOut.includes('Newick tree spec');
+				// Process results
+				analysisStore.updateAnalysisProgressById(
+					analysisId,
+					'processing',
+					80,
+					'Processing file information...'
+				);
 
-			if (hasTreeParsingMessage) {
-				console.log('ℹ️ No valid tree found in file - will use inferred NJ tree');
-			}
-
-			// Log any error-like messages for debugging (but don't fail)
-			if (hyphyOut.includes('Error') || hyphyOut.includes('error')) {
-				const errorLines = hyphyOut
-					.split('\n')
-					.filter((line) => line.toLowerCase().includes('error'));
-				if (errorLines.length > 0) {
-					console.warn('HyPhy datareader messages:', errorLines);
+				let jsonBlob;
+				try {
+					currentStage = 'download';
+					jsonBlob = await cliObj.download('/shared/data/results.json');
+				} catch (downloadError) {
+					console.error('Failed to download results.json:', downloadError);
+					throw new Error(
+						hyphyError ||
+							'File analysis failed. The file may be in an unsupported format or contain invalid data.'
+					);
 				}
-			}
+				const response = await fetch(jsonBlob);
+				const blob = await response.blob();
+				jsonOut = await blob.text();
 
-			// Process results
-			analysisStore.updateAnalysisProgressById(
-				analysisId,
-				'processing',
-				80,
-				'Processing file information...'
-			);
+				// Validate that we got JSON, not an error page
+				if (jsonOut.trim().startsWith('<!') || jsonOut.trim().startsWith('<html')) {
+					console.error('Received HTML instead of JSON:', jsonOut.substring(0, 200));
+					throw new Error(
+						hyphyError ||
+							'File analysis failed. Please check that your file is a valid FASTA or NEXUS alignment.'
+					);
+				}
 
-			let jsonBlob;
-			try {
-				currentStage = 'download';
-				jsonBlob = await cliObj.download('/shared/data/results.json');
-			} catch (downloadError) {
-				console.error('Failed to download results.json:', downloadError);
-				throw new Error(
-					hyphyError ||
-						'File analysis failed. The file may be in an unsupported format or contain invalid data.'
-				);
-			}
-			const response = await fetch(jsonBlob);
-			const blob = await response.blob();
-			jsonOut = await blob.text();
+				try {
+					currentStage = 'parse';
+					fileMetricsJSON = JSON.parse(jsonOut);
+				} catch (parseError) {
+					console.error(
+						'Failed to parse results JSON:',
+						parseError,
+						'Content:',
+						jsonOut.substring(0, 500)
+					);
+					throw new Error(
+						hyphyError ||
+							'File analysis produced invalid results. Please ensure your file is a valid sequence alignment.'
+					);
+				}
 
-			// Validate that we got JSON, not an error page
-			if (jsonOut.trim().startsWith('<!') || jsonOut.trim().startsWith('<html')) {
-				console.error('Received HTML instead of JSON:', jsonOut.substring(0, 200));
-				throw new Error(
-					hyphyError ||
-						'File analysis failed. Please check that your file is a valid FASTA or NEXUS alignment.'
-				);
-			}
+				// If datareader returned an error in JSON, surface it
+				if (fileMetricsJSON?.error) {
+					currentStage = 'datareader-error';
+					fileMetricsStore.set(fileMetricsJSON);
+					// Clean up legacy references to "detailed report below" from datareader.bf
+					const cleanedError = fileMetricsJSON.error.replace(/\s*\(detailed report below\)/gi, '');
+					// Only codon reads can be fixed by choosing another type or code.
+					throw new Error(
+						spec.dataType === 'codon' ? `${cleanedError}\n${codonFailureHint()}` : cleanedError
+					);
+				}
 
-			try {
-				currentStage = 'parse';
-				fileMetricsJSON = JSON.parse(jsonOut);
-			} catch (parseError) {
-				console.error(
-					'Failed to parse results JSON:',
-					parseError,
-					'Content:',
-					jsonOut.substring(0, 500)
-				);
-				throw new Error(
-					hyphyError ||
-						'File analysis produced invalid results. Please ensure your file is a valid sequence alignment.'
-				);
-			}
-
-			// If datareader returned an error in JSON, surface it
-			if (fileMetricsJSON?.error) {
-				currentStage = 'datareader-error';
-				fileMetricsStore.set(fileMetricsJSON);
-				// Clean up legacy references to "detailed report below" from datareader.bf
-				const cleanedError = fileMetricsJSON.error.replace(/\s*\(detailed report below\)/gi, '');
-				throw new Error(cleanedError);
-			}
-
-			// Datareader.bf always emits a canonical FASTA alongside its JSON so the
-			// JS layer can submit a known format downstream regardless of what the
-			// user uploaded (PHYLIP, MEGA, CLUSTAL, NEXUS, FASTA). Download and
-			// attach it to fileMetricsJSON so it survives IndexedDB caching.
-			try {
-				const fastaBlobPath = await cliObj.download('/shared/data/user.fasta');
-				if (fastaBlobPath && typeof fastaBlobPath === 'string') {
-					const fastaResponse = await fetch(fastaBlobPath);
-					const fastaBlob = await fastaResponse.blob();
-					const canonicalFasta = await fastaBlob.text();
-					const trimmed = canonicalFasta?.trim().toLowerCase() ?? '';
-					if (canonicalFasta && !trimmed.startsWith('<!') && !trimmed.startsWith('<html')) {
-						fileMetricsJSON.canonicalFasta = canonicalFasta;
+				// Datareader.bf always emits a canonical FASTA alongside its JSON so the
+				// JS layer can submit a known format downstream regardless of what the
+				// user uploaded (PHYLIP, MEGA, CLUSTAL, NEXUS, FASTA). Download and
+				// attach it to fileMetricsJSON so it survives IndexedDB caching.
+				try {
+					const fastaBlobPath = await cliObj.download('/shared/data/user.fasta');
+					if (fastaBlobPath && typeof fastaBlobPath === 'string') {
+						const fastaResponse = await fetch(fastaBlobPath);
+						const fastaBlob = await fastaResponse.blob();
+						const canonicalFasta = await fastaBlob.text();
+						const trimmed = canonicalFasta?.trim().toLowerCase() ?? '';
+						if (canonicalFasta && !trimmed.startsWith('<!') && !trimmed.startsWith('<html')) {
+							fileMetricsJSON.canonicalFasta = canonicalFasta;
+						}
 					}
+				} catch (canonicalErr) {
+					// Non-fatal: older cached files or a failed write just means downstream
+					// code falls back to reading the user's original blob.
+					console.warn('Failed to read canonical FASTA from datareader output:', canonicalErr);
 				}
-			} catch (canonicalErr) {
-				// Non-fatal: older cached files or a failed write just means downstream
-				// code falls back to reading the user's original blob.
-				console.warn('Failed to read canonical FASTA from datareader output:', canonicalErr);
 			}
 
 			// Set the file and its metrics in the store
 			fileMetricsStore.set(fileMetricsJSON);
 			alignmentFileStore.set(file);
+			applyFileGeneticCode(fileMetricsJSON);
 
 			trackEvent('file-validation-success', {
 				format:
@@ -1173,8 +1366,9 @@
 			// Select the new analysis
 			selectAnalysis(analysisId);
 
-			// Switch to the data tab to show the file information
-			changeTab('data');
+			// Switch to the data tab to show the file information. A GARD hand-off goes straight to
+			// method choice: the file was built to be analysed, and the Data tab is one click back.
+			changeTab(event.isGardHandoff ? 'analyze' : 'data');
 		} catch (error) {
 			console.error('Error handling file upload:', error);
 			hyphyOut = `Error: ${error.message}`;
@@ -1251,6 +1445,59 @@
 	}
 
 	/**
+	 * Make the data type and genetic code controls describe the file on screen. A stored file
+	 * carries what it was read as in FILE_INFO.gencodeid, so selecting it must not leave the
+	 * controls showing the previous file's choice.
+	 */
+	function syncUploadSpecFromFile(metrics) {
+		const info = metrics?.FILE_INFO;
+		const dataType = dataTypeFromFileInfo(info);
+		if (!dataType) return;
+		const id = Number(info.gencodeid ?? 0);
+		uploadSpec.set({
+			dataType,
+			geneticCodeId: GENETIC_CODES.some((c) => c.id === id) ? id : 0
+		});
+	}
+
+	/**
+	 * Start the method form on the genetic code the file was read under, so a mitochondrial file is
+	 * analysed as mitochondrial unless the user changes it there. The form is not mounted while the
+	 * Data tab is showing, so writing the shared config is how the value reaches it.
+	 */
+	function applyFileGeneticCode(metrics) {
+		const info = metrics?.FILE_INFO;
+		if (dataTypeFromFileInfo(info) !== 'codon') return;
+		const entry = GENETIC_CODES.find((c) => c.id === Number(info.gencodeid ?? 0));
+		if (!entry) return;
+		analysisConfig.update((state) => ({
+			...state,
+			geneticCode: entry.hyphy,
+			geneticCodeId: entry.id
+		}));
+	}
+
+	/**
+	 * The data type or genetic code changed: read the file on screen again under the new choice.
+	 * Works for a file that was rejected too (it is stored before it is read), which is the case
+	 * that matters: a mitochondrial alignment fails under the Universal code, and choosing the right
+	 * code is the fix.
+	 */
+	async function handleSpecChange() {
+		const id = $currentFile?.id;
+		if (!id) return;
+		try {
+			const stored = await persistentFileStore.getFile(id);
+			if (!stored) return;
+			revalidatingFileId.set(id);
+			await handleFileUpload({ isSelection: true, isRecheck: true, fileId: id, file: stored });
+		} catch (err) {
+			console.error('Failed to re-check file:', err);
+			revalidatingFileId.set(null);
+		}
+	}
+
+	/**
 	 * "Save edits" in the alignment viewer. The viewer now hands the edited alignment back rather
 	 * than writing the stores itself, because writing them left `fileMetricsStore.canonicalFasta`
 	 * — the exact bytes every runner submits — describing the PRE-edit alignment. Re-entering the
@@ -1312,6 +1559,19 @@
 			file = repairedFile;
 			handleFileUpload({ target: { files: [repairedFile] }, isRepaired: true });
 		}
+	}
+
+	// A screened NEXUS built from a GARD result (GardHandoff.svelte) is registered like an upload
+	// and the user lands on method choice with it selected. Taken once the page has loaded its saved
+	// files, so the return-visit selection in onMount cannot overwrite it.
+	$: if (!loading && $pendingScreenedFile) takeGardHandoff();
+
+	async function takeGardHandoff() {
+		const handoffFile = $pendingScreenedFile;
+		pendingScreenedFile.set(null);
+		if (!handoffFile) return;
+		file = handoffFile;
+		await handleFileUpload({ target: { files: [handoffFile] }, isGardHandoff: true });
 	}
 
 	// Handle demo file selection
@@ -1481,41 +1741,6 @@
 				</p>
 			{/if}
 		</div>
-	{:else if engineError}
-		<div class="flex h-screen flex-col items-center justify-center px-4">
-			<div class="max-w-lg rounded-lg border border-red-200 bg-red-50 p-6 text-center">
-				<h2 class="mb-2 text-lg font-semibold text-red-800">
-					Couldn't load the HyPhy analysis engine
-				</h2>
-				<p class="mb-4 text-sm text-red-700">
-					The engine is a 6.4 MB download that runs the analyses in your browser. Check your
-					connection, and note that some institutional networks block or rewrite <code
-						class="rounded bg-red-100 px-1">.wasm</code
-					> files.
-				</p>
-				<p
-					class="mb-4 break-words rounded bg-white/70 p-2 text-left font-mono text-xs text-red-900"
-				>
-					{engineError.message}
-				</p>
-				<div class="flex flex-wrap justify-center gap-3">
-					<button
-						class="rounded bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700"
-						onclick={() => retryEngineLoad()}
-					>
-						Try again
-					</button>
-					<!-- Second path on purpose: a partial or corrupted cached copy reproduces the same
-					     failure, and a plain retry would fetch the same bad bytes. -->
-					<button
-						class="rounded border border-red-300 bg-white px-4 py-2 text-sm font-medium text-red-700 hover:bg-red-50"
-						onclick={() => retryEngineLoad({ clearCache: true })}
-					>
-						Clear cached engine and retry
-					</button>
-				</div>
-			</div>
-		</div>
 	{:else}
 		<div class="pb-6 sm:pb-premium-xl">
 			<h1
@@ -1525,6 +1750,44 @@
 			</h1>
 
 			<WalrusCard />
+
+			<LegacyMethodsCard />
+
+			{#if engineError}
+				<!-- The engine only powers Local execution and the HyPhy file reader. Everything else, the
+				     backend included, works without it, so this is a notice and not a replacement page. -->
+				<div
+					class="mb-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+					role="status"
+					data-testid="engine-unavailable-notice"
+				>
+					<p class="font-semibold">Local execution is unavailable</p>
+					<p class="mt-1">
+						The HyPhy analysis engine that runs analyses in your browser could not be loaded. You
+						can still upload and check alignments and run every method on the backend server. Some
+						institutional networks block or rewrite <code class="rounded bg-amber-100 px-1"
+							>.wasm</code
+						> files, and a few browsers have no WebAssembly support.
+					</p>
+					<p class="mt-2 break-words rounded bg-white/70 p-2 font-mono text-xs">
+						{engineError.message}
+					</p>
+					<div class="mt-3 flex flex-wrap gap-3">
+						<button
+							class="rounded bg-amber-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-amber-700"
+							onclick={() => retryEngineLoad()}
+						>
+							Try again
+						</button>
+						<button
+							class="rounded border border-amber-300 bg-white px-3 py-1.5 text-xs font-medium text-amber-800 hover:bg-amber-100"
+							onclick={() => retryEngineLoad({ clearCache: true })}
+						>
+							Clear cached engine and retry
+						</button>
+					</div>
+				</div>
+			{/if}
 
 			<!-- PRIME Feature Card -->
 			{#if !primeCardDismissed}
@@ -1581,6 +1844,7 @@
 						{handleValidated}
 						{handleUseRepaired}
 						{handleAlignmentEdited}
+						{handleSpecChange}
 						{activeTab}
 						onChange={changeTab}
 					/>

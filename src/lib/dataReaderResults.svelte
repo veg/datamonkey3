@@ -2,6 +2,7 @@
 	import PhyloTree from './phylotree.svelte';
 	import { formatAlignmentLength, formatGeneticCode } from './utils/fileMetricsDisplay.js';
 	import { AlertTriangle, Check, Info, ChevronRight, Copy } from 'lucide-svelte';
+	import { partitionCount, partitionList, hasPerPartitionTrees } from './utils/partitions.js';
 
 	export let fileMetricsJSON = null;
 
@@ -11,6 +12,8 @@
 	let copySuccess = null;
 
 	$: hasTree = fileMetricsJSON?.FILE_INFO?.goodtree;
+	$: partitions = partitionCount(fileMetricsJSON);
+	$: partitionTreesInFile = hasPerPartitionTrees(fileMetricsJSON);
 
 	// Format timestamp in a clear, unambiguous format
 	function formatTimestamp(timestamp) {
@@ -92,7 +95,40 @@
 			</button>
 		</div>
 
+		{#if partitions > 1}
+			<!-- Shown without opening the details: a partitioned file changes what an analysis does. -->
+			<p
+				class="mb-4 max-w-2xl rounded border border-border-subtle bg-surface-sunken p-3 text-sm text-text-slate"
+				data-testid="partition-summary"
+			>
+				<span class="font-medium text-text-rich">{partitions} data partitions</span>
+				(alignment columns {partitionList(fileMetricsJSON)
+					.map((p) => `${p.start + 1}-${p.end + 1}`)
+					.join(', ')}).
+				{#if partitionTreesInFile}
+					Each partition has its own tree. FEL, MEME, SLAC, FUBAR, BUSTED, RELAX and PRIME analyse
+					the partitions together, each with its own tree when run in the browser.
+				{:else}
+					The partitions do not each have a tree, so one tree is shared by all of them.
+				{/if}
+				Other methods use the concatenated alignment.
+			</p>
+		{/if}
+
 		{#if isOpen}
+			{#if fileMetricsJSON.engineFree}
+				<p class="mb-3 max-w-lg text-xs text-amber-700" data-testid="engine-free-notice">
+					This alignment was checked in your browser without the HyPhy engine. The checks are the
+					same ones HyPhy would make for alignment shape and stop codons, and the starting tree is a
+					quick neighbor-joining tree. Server runs will validate the file again.
+				</p>
+			{/if}
+			{#if fileMetricsJSON.ignoredPartitions}
+				<p class="mb-3 max-w-lg text-xs text-amber-700" data-testid="engine-free-partitions">
+					The file defines {fileMetricsJSON.ignoredPartitions} partitions. Without the HyPhy engine
+					they are not read: the alignment is treated as one partition with the first tree.
+				</p>
+			{/if}
 			<!-- Compact Metrics Grid -->
 			<div class="grid grid-cols-2 gap-x-8 gap-y-2 text-sm mb-6 max-w-lg">
 				<div class="flex justify-between">
