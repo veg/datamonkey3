@@ -32,7 +32,7 @@
     }
   },
  "input":{
-   "file name":"/tmp/claude-1001/-home-sweaver-projects-programming-datamonkey3/ff556b77-dc0e-422d-9e04-b78afc3a5e47/scratchpad/gardrun/rec/recomb12.fas",
+   "file name":"recomb12.fas",
    "number of sequences":12,
    "number of sites":300,
    "partition count":1

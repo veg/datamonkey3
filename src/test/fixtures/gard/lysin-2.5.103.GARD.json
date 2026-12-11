@@ -32,7 +32,7 @@
     }
   },
  "input":{
-   "file name":"/tmp/claude-1001/-home-sweaver-projects-programming-hyphy-vision/0dc7ecb2-c378-4947-bf9d-5ca87aaafb85/scratchpad/2039/hyphy-2.5.103/tests/data/lysin.nex",
+   "file name":"lysin.nex",
    "number of sequences":25,
    "number of sites":402,
    "partition count":1
