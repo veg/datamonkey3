@@ -14,15 +14,10 @@ test.describe('Landing Page', () => {
 		await expect(page.locator('h1')).toContainText('Sequence Analysis Platform');
 	});
 
-	test('should show PRIME banner with dismiss button', async ({ page }) => {
-		const primeCard = page.locator('.prime-card');
-		await expect(primeCard).toBeVisible();
-		await expect(primeCard).toContainText('PRIME');
-
-		// Dismiss it
-		const dismissBtn = primeCard.locator('button[aria-label="Dismiss"]');
-		await dismissBtn.click();
-		await expect(primeCard).not.toBeVisible();
+	test('shows no PRIME promotion and no site-wide beta badge', async ({ page }) => {
+		await expect(page.locator('.prime-card')).toHaveCount(0);
+		await expect(page.locator('.prime-banner')).toHaveCount(0);
+		await expect(page.locator('nav').first()).not.toContainText('BETA');
 	});
 
 	test('should show 4 demo file cards', async ({ page }) => {
