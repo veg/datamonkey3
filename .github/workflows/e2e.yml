@@ -28,7 +28,7 @@ jobs:
   fast-e2e:
     name: Fast E2E Tests
     if: inputs.suite == 'fast' || inputs.suite == 'both'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
@@ -62,7 +62,7 @@ jobs:
     # Previously main-only. With no push trigger left, that condition would never fire, so the
     # selector above is what decides now.
     if: inputs.suite == 'wasm' || inputs.suite == 'both'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
 
