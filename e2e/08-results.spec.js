@@ -74,20 +74,16 @@ test.describe('Results Tab', () => {
 	});
 
 	// The other direction, so the fix above cannot be "simplified" into deleting the dump outright.
-	// NRM has no hyphy-scope visualiser (getHyphyScopeVisualization returns null for it), so the raw
-	// document IS its result view.
-	//
-	// This was written as a guard but turns out to be a pin: on the unfixed page 'NRM' IS in the
-	// hardcoded whitelist, so it entered a branch whose every child is gated on a HyPhy result shape
-	// HyPhy does not emit (`input.file`, an array `fits`, `tested.sites`) and rendered NOTHING —
-	// a completed NRM run showed a heading, an export panel and no results at all.
+	// Every method the app runs now has a visualiser, so this uses a method name the viewer lookup
+	// does not know (getHyphyScopeVisualization returns null for it): the raw document IS its result
+	// view, which is what a result from a method added later would get until its viewer exists.
 	test('a method with no visualisation keeps the raw JSON dump', async ({ page }) => {
 		await freshStart(page);
 		await seedCompletedAnalysis(page, {
 			resultJson: MOCK_FEL_RESULT,
-			method: 'NRM',
-			storedMethod: 'NRM',
-			fileName: 'nrm-fixture.fasta'
+			method: 'TN93',
+			storedMethod: 'TN93',
+			fileName: 'tn93-fixture.fasta'
 		});
 		await page.reload();
 		await page.waitForSelector('.sample-card', { timeout: 60000 });

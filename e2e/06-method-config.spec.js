@@ -31,7 +31,9 @@ test.describe('Method Selection & Configuration', () => {
 		await expect(description).toBeVisible({ timeout: 5000 });
 
 		// Genetic code selector should appear
-		const geneticCode = page.locator(':text("Genetic Code")');
+		// Scoped to the option label: other controls mention the genetic code too (the note on a
+		// method that needs a protein alignment, for one).
+		const geneticCode = page.locator('label.option-label', { hasText: 'Genetic Code:' });
 		await expect(geneticCode).toBeVisible({ timeout: 5000 });
 
 		// Advanced options should appear
@@ -82,9 +84,9 @@ test.describe('Method Selection & Configuration', () => {
 	test('genetic code can be changed', async ({ page }) => {
 		await selectMethod(page, 'FEL');
 
-		const geneticCodeSelect = page.locator('select').filter({
-			has: page.locator('option:text("Universal")')
-		}).first();
+		const geneticCodeSelect = page
+			.locator('label.option-label', { hasText: 'Genetic Code:' })
+			.locator('select');
 
 		// Pick by the human-readable label, then assert on the VALUE: the value is what gets
 		// passed to `hyphy --code`, and the engine only accepts its own hyphenated identifiers

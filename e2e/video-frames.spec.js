@@ -413,6 +413,10 @@ test('scene-10 — closing landing page hold', async ({ page }) => {
 
 // Load SVG logo files so we can inline them in setContent HTML.
 const LOGO_DIR = path.resolve('video-frames/logos');
+// The logos are local artwork under the git-ignored video-frames/ directory, so a clean checkout
+// (CI) does not have them. Scenes that draw them are skipped there instead of failing.
+const HAVE_LOGOS = fs.existsSync(LOGO_DIR);
+const NO_LOGOS = 'video-frames/logos is not present in this checkout';
 function svg(name) {
 	return fs.readFileSync(path.join(LOGO_DIR, name), 'utf-8');
 }
@@ -425,6 +429,7 @@ function dataUrl(name) {
 // ---------- SCENE 11: TECH STACK WITH REAL LOGOS ----------
 
 test('scene-11 — animated tech stack with logos', async ({ page }) => {
+	test.skip(!HAVE_LOGOS, NO_LOGOS);
 	const hyphy = svg('hyphy.svg');
 	const wasm = svg('webassembly.svg');
 	const svelte = svg('svelte-horizontal.svg');
@@ -576,6 +581,7 @@ test('scene-11 — animated tech stack with logos', async ({ page }) => {
 // ---------- SCENE 12: DUAL EXECUTION MODEL DIAGRAM ----------
 
 test('scene-12 — dual execution model (browser vs cluster)', async ({ page }) => {
+	test.skip(!HAVE_LOGOS, NO_LOGOS);
 	const wasm = svg('webassembly.svg');
 	const socketio = svg('socketio.svg');
 
@@ -646,6 +652,7 @@ test('scene-12 — dual execution model (browser vs cluster)', async ({ page }) 
 // ---------- SCENE 13: DATAMONKEY 2 → 3 TRANSITION ----------
 
 test('scene-13 — datamonkey 2 to 3 transition', async ({ page }) => {
+	test.skip(!HAVE_LOGOS, NO_LOGOS);
 	const dm = svg('datamonkey.svg');
 
 	await page.setContent(`
@@ -699,6 +706,7 @@ test('scene-13 — datamonkey 2 to 3 transition', async ({ page }) => {
 // ---------- SCENE 14: MCP + BROWSER ACCESS MODES ----------
 
 test('scene-14 — access modes: browser and MCP', async ({ page }) => {
+	test.skip(!HAVE_LOGOS, NO_LOGOS);
 	const mcp = svg('mcp-logo.svg');
 
 	await page.setContent(`
@@ -1021,6 +1029,7 @@ test('scene-a2 — four phylogenies slideshow', async ({ page }) => {
 // ---------- SCENE A3: DATA-STAYS-HERE DIAGRAM ----------
 
 test('scene-a3 — data stays here', async ({ page }) => {
+	test.skip(!HAVE_LOGOS, NO_LOGOS);
 	const wasm = svg('webassembly.svg');
 
 	await page.setContent(`
@@ -1109,6 +1118,7 @@ test('scene-a3 — data stays here', async ({ page }) => {
 // ---------- SCENE A4: THREE-PATH FAN-OUT (REVEAL) ----------
 
 test('scene-a4 — three-path fan-out reveal', async ({ page }) => {
+	test.skip(!HAVE_LOGOS, NO_LOGOS);
 	const socketio = svg('socketio.svg');
 	const mcp = svg('mcp-logo.svg');
 
@@ -1223,6 +1233,7 @@ test('scene-a4 — three-path fan-out reveal', async ({ page }) => {
 // Saves directly to video-frames/scene-a4-highlight-{browser,cluster,mcp}.png.
 
 test('scene-a4-highlights — three highlight stills', async ({ page }) => {
+	test.skip(!HAVE_LOGOS, NO_LOGOS);
 	const socketio = svg('socketio.svg');
 	const mcp = svg('mcp-logo.svg');
 
