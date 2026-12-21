@@ -284,7 +284,13 @@
 			<div class="text-slate {compact ? 'mt-0.5 text-premium-caption' : 'mt-1 text-premium-meta'}">
 				<div class="flex items-center">
 					<File class="mr-1 h-3 w-3" />
-					<span class="truncate">{file ? file.filename : 'Unknown file'}</span>
+					<span class="truncate"
+						>{file
+							? file.filename
+							: analysis.metadata?.imported
+								? analysis.metadata.sourceName || 'Imported result'
+								: 'Unknown file'}</span
+					>
 				</div>
 
 				{#if staleRun}

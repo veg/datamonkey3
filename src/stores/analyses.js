@@ -185,6 +185,59 @@ function createAnalysisStore() {
 			}
 		},
 
+		// Record a HyPhy result document opened from a file or a URL. There is no alignment behind it, so
+		// fileId is null; metadata.imported marks it for the viewer and the history list.
+		async importResult(method, resultDoc, { sourceName = null, sourceUrl = null } = {}) {
+			if (!browser) return;
+			const now = new Date().getTime();
+			const analysis = {
+				id: crypto.randomUUID(),
+				fileId: null,
+				method: String(method).toUpperCase(),
+				status: 'completed',
+				result: JSON.stringify(resultDoc),
+				createdAt: now,
+				completedAt: now,
+				metadata: { executionMode: 'imported', imported: true, sourceName, sourceUrl }
+			};
+			await analysisStorage.saveAnalysis(analysis);
+			update((state) => ({
+				...state,
+				analyses: [...state.analyses, analysis],
+				currentAnalysisId: analysis.id
+			}));
+			return analysis.id;
+		},
+
+		// Find the analysis in this browser that ran as backend job `jobId`, or null.
+		async findByJobId(jobId) {
+			if (!browser || !jobId) return null;
+			const all = await analysisStorage.getAllAnalyses();
+			return (
+				all.find((a) => a?.metadata?.jobId === jobId || a?.metadata?.published?.id === jobId) ??
+				null
+			);
+		},
+
+		// Remember that this browser published `analysisId`. `published` is
+		// { id, expiresAt (ISO string), deleteToken }; the token is the only way to unpublish.
+		async setPublished(analysisId, published) {
+			if (!browser) return null;
+			const current = await analysisStorage.getAnalysis(analysisId);
+			if (!current) return null;
+			return this.updateAnalysis(analysisId, { metadata: { ...current.metadata, published } });
+		},
+
+		// Forget a publication (after unpublishing, or once the server says it is gone).
+		async clearPublished(analysisId) {
+			if (!browser) return null;
+			const current = await analysisStorage.getAnalysis(analysisId);
+			if (!current) return null;
+			const metadata = { ...current.metadata };
+			delete metadata.published;
+			return this.updateAnalysis(analysisId, { metadata });
+		},
+
 		// Get an analysis by ID
 		async getAnalysis(analysisId) {
 			if (!browser) return; // Only run in browser

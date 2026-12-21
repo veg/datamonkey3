@@ -22,6 +22,18 @@
 
 	let { children } = $props();
 
+	// Umami calls this hook (data-before-send) on every event it sends, including the automatic
+	// pageview on first load, which afterNavigate cannot intercept. Rewrites /results/<id> so the id
+	// never leaves the browser.
+	if (typeof window !== 'undefined') {
+		(window as any).__dmScrubResultUrl = (type: string, payload: any) => {
+			if (payload && typeof payload.url === 'string' && payload.url.startsWith('/results/')) {
+				return { ...payload, url: '/results/[id]', referrer: '' };
+			}
+			return payload;
+		};
+	}
+
 	// Mobile menu state
 	let mobileMenuOpen = $state(false);
 
@@ -36,7 +48,12 @@
 	// Track SPA route changes in Umami so each navigation registers as a pageview
 	afterNavigate(() => {
 		if (typeof window.umami !== 'undefined') {
-			window.umami.track();
+			if (window.location.pathname.startsWith('/results/')) {
+				// The job id in /results/<id> is the access key for that result; keep it out of analytics.
+				(window as any).umami.track((props: any) => ({ ...props, url: '/results/[id]', referrer: '' }));
+			} else {
+				window.umami.track();
+			}
 		}
 	});
 </script>
@@ -54,7 +71,7 @@
 	/>
 	<title>Datamonkey 3 - Sequence Analysis Platform</title>
 	{#if umamiEnabled}
-		{@html `<script defer src="${umamiUrl}" data-website-id="${umamiWebsiteId}"></script>`}
+		{@html `<script defer src="${umamiUrl}" data-website-id="${umamiWebsiteId}" data-before-send="__dmScrubResultUrl"></script>`}
 	{/if}
 </svelte:head>
 

@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
+	import { isPermalinkJobId } from '../../../lib/utils/jobId.js';
 	import { page } from '$app/stores';
 	import { analysisStore } from '../../../stores/analyses';
 	import { persistentFileStore } from '../../../stores/fileInfo';
@@ -26,6 +27,12 @@
 				// Try to find the analysis
 				analysis = $analysisStore.analyses.find((a) => a.id === analysisId);
 
+				if (!analysis && isPermalinkJobId(analysisId)) {
+					// A backend job id rather than a local analysis id: the result may live on the server.
+					await goto('/results/' + analysisId, { replaceState: true });
+					return;
+				}
+
 				if (!analysis) {
 					error = 'Analysis not found';
 					loading = false;
@@ -35,7 +42,7 @@
 				// Get associated file
 				file = $persistentFileStore.files.find((f) => f.id === analysis.fileId);
 
-				if (!file) {
+				if (!file && !analysis.metadata?.imported) {
 					error = 'Associated file not found';
 				}
 
@@ -78,10 +85,13 @@
 		</div>
 	{:else}
 		<div class="analysis-container">
-			{#if analysis && file}
+			{#if analysis && (file || analysis.metadata?.imported)}
 				<div class="mb-4 rounded-premium bg-surface-sunken p-4">
 					<h2 class="mb-2 text-xl font-bold">{analysis.method.toUpperCase()} Analysis</h2>
-					<p class="mb-1"><strong>File:</strong> {file.filename}</p>
+					<p class="mb-1">
+						<strong>File:</strong>
+						{file ? file.filename : `Imported result ${analysis.metadata?.sourceName ?? ''}`}
+					</p>
 					<p class="mb-1">
 						<strong>Created:</strong>
 						{new Date(analysis.createdAt).toLocaleString()}

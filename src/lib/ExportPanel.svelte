@@ -6,6 +6,7 @@
 	import LogDownloader from './LogDownloader.svelte';
 	import { ChevronUp, ChevronDown, Download } from '$lib/icons';
 	import { trackEvent } from './utils/analytics.js';
+	import { buildScreenedNexus, screenedNexusFilename } from './utils/gardScreenedNexus.js';
 
 	// Props
 	export let analysisId;
@@ -161,6 +162,30 @@
 		}
 	}
 
+	// GARD: download the alignment partitioned at the breakpoints, with one tree per fragment
+	async function exportScreenedNexus() {
+		if (!analysis) return;
+
+		try {
+			const resultData =
+				typeof analysis.result === 'string' ? JSON.parse(analysis.result) : analysis.result;
+			const alignmentFile = await persistentFileStore.getFile(analysis.fileId);
+			if (!alignmentFile) throw new Error('The alignment this analysis ran on is no longer stored.');
+
+			const nexus = buildScreenedNexus(await alignmentFile.text(), resultData);
+			exportData(nexus, screenedNexusFilename(file?.filename || alignmentFile.name), 'nexus');
+
+			trackEvent('results-exported', { method: 'gard', format: 'screened-nexus' });
+			exportStatus = 'Exported successfully';
+		} catch (error) {
+			console.error('Error exporting screened NEXUS:', error);
+			exportStatus = `Screened NEXUS failed: ${error.message}`;
+		}
+		setTimeout(() => {
+			exportStatus = '';
+		}, 5000);
+	}
+
 	// Toggle preview
 	function togglePreview() {
 		showPreview = !showPreview;
@@ -246,6 +271,17 @@
 					<Download class="mr-2 h-5 w-5" />
 					Download JSON
 				</button>
+
+				{#if analysis?.method?.toLowerCase() === 'gard' && !analysis.metadata?.imported}
+					<button
+						on:click={exportScreenedNexus}
+						class="flex items-center rounded border border-brand-royal px-4 py-2 font-semibold text-brand-royal hover:bg-surface-sunken focus:outline-none focus:ring-2 focus:ring-brand-royal focus:ring-offset-2"
+						title="The alignment split at GARD's breakpoints, with a tree for each fragment."
+					>
+						<Download class="mr-2 h-5 w-5" />
+						Download screened NEXUS
+					</button>
+				{/if}
 
 				<!-- Log Downloader dropdown -->
 				<LogDownloader {analysisId} />

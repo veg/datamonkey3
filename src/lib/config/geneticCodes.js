@@ -126,3 +126,19 @@ export function geneticCodeId(name) {
 	const entry = GENETIC_CODES.find((code) => code.hyphy === canonical);
 	return entry ? entry.id : 0;
 }
+
+/**
+ * The identifier HyPhy accepts for a numeric code id, the inverse of geneticCodeId.
+ *
+ * Throws on an id outside the exposed table rather than falling back to 'Universal': the backend
+ * resolves the code from this name, so a silent fallback would run the analysis under a different
+ * code than the one the user picked.
+ *
+ * @param {number} id
+ * @returns {string}
+ */
+export function geneticCodeName(id) {
+	const entry = GENETIC_CODES.find((code) => code.id === id);
+	if (!entry) throw new Error(`Unknown genetic code id: ${id}`);
+	return entry.hyphy;
+}

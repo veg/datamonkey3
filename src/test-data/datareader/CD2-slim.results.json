@@ -1,0 +1,75 @@
+{"FILE_INFO": {
+ "ambiguous_sites":0,
+ "duplicate_names":{
+   "0":"Chimp = Human",
+   "1":"RhMonkey = Baboon"
+  },
+ "duplicate_names_truncated":0,
+ "duplicate_sequences":2,
+ "gencodeid":0,
+ "goodtree":1,
+ "nj":"(((HUMAN:0.02126527184917924,BABOON:0.08489773894342413):0.1899081994151791,((COW:0.08792340171949123,HORSE:0.1770381435712439):0.04529567250043863,(MOUSE:0.1215698439629959,RAT:0.03580699528640381):0.124561488308692):0.01770610911872317):0.01325929060329738,PIG:0.1592199470706693,CAT:0.07676691088005798)",
+ "padded_sequences":0,
+ "partitions":1,
+ "rawsites":51,
+ "renamed_names":{
+   "0":"Human -> HUMAN",
+   "1":"Chimp -> CHIMP",
+   "2":"Baboon -> BABOON",
+   "3":"RhMonkey -> RHMONKEY",
+   "4":"Cow -> COW",
+   "5":"Pig -> PIG",
+   "6":"Horse -> HORSE",
+   "7":"Cat -> CAT",
+   "8":"Mouse -> MOUSE",
+   "9":"Rat -> RAT"
+  },
+ "renamed_names_truncated":0,
+ "sequences":8,
+ "sequences_renamed":10,
+ "sites":0,
+ "stop_codons_stripped":0,
+ "timestamp":"          1796687760",
+ "type":"codon"
+},"SEQUENCES": {
+ "0":{
+   "name":"HUMAN",
+   "seqindex":0
+  },
+ "1":{
+   "name":"BABOON",
+   "seqindex":1
+  },
+ "2":{
+   "name":"COW",
+   "seqindex":2
+  },
+ "3":{
+   "name":"PIG",
+   "seqindex":3
+  },
+ "4":{
+   "name":"HORSE",
+   "seqindex":4
+  },
+ "5":{
+   "name":"CAT",
+   "seqindex":5
+  },
+ "6":{
+   "name":"MOUSE",
+   "seqindex":6
+  },
+ "7":{
+   "name":"RAT",
+   "seqindex":7
+  }
+},"FILE_PARTITION_INFO": {
+ "0":{
+   "endcodon":50,
+   "partition":1,
+   "span":51,
+   "startcodon":0,
+   "usertree":"((((PIG,COW)Node3,HORSE,CAT)Node2,(BABOON,HUMAN)Node8)Node1,RAT,MOUSE);"
+  }
+}}

@@ -7,6 +7,7 @@
 	import AnalysisCard from './AnalysisCard.svelte';
 	import { Loader2, BadgeCheck } from 'lucide-svelte';
 	import { trackEvent } from './utils/analytics.js';
+	import { cancelAnalysisRun } from './services/cancelAnalysisRun.js';
 
 	// Props
 	export let onSelectAnalysis = (id) => {}; // Callback when analysis is selected
@@ -21,7 +22,8 @@
 	$: filteredAnalyses =
 		filterByCurrentFile && $currentFile
 			? $analysisStore.analyses.filter(
-					(a) => a.fileId === $currentFile.id && a.method !== 'datareader'
+					// Imported results have no file, so no file filter can place them; always list them.
+					(a) => (a.fileId === $currentFile.id || a.metadata?.imported) && a.method !== 'datareader'
 				)
 			: $analysisStore.analyses.filter((a) => a.method !== 'datareader');
 
@@ -47,6 +49,7 @@
 
 	// Get file name from file ID
 	function getFileName(fileId) {
+		if (fileId == null || fileId === 'null') return 'Imported results';
 		const file = $persistentFileStore.files.find((f) => f.id === fileId);
 		return file ? file.filename : 'Unknown file';
 	}
@@ -110,7 +113,12 @@
 				// Find the analysis to get method and progress for tracking
 				const analysis = sortedAnalyses.find((a) => a.id === analysisId);
 
-				await analysisStore.cancelAnalysis(analysisId);
+				const { serverNotified } = await cancelAnalysisRun(analysis, analysisId);
+				if (serverNotified === false) {
+					toastStore.warning(
+						'Marked as cancelled here, but the server could not be reached. The job may keep running on the cluster.'
+					);
+				}
 
 				// Track analysis cancellation
 				trackEvent('analysis-cancelled', {

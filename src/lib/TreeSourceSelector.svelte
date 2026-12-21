@@ -19,6 +19,9 @@
 	// Canonical alignment (FASTA) as read by datareader. Its headers are what a tree's tip labels
 	// must match; without it there is nothing to validate against. Issue #210.
 	export let canonicalFasta = '';
+	// Multi-partition files: how many partitions the file has, and whether each carries its own tree.
+	export let partitions = 1;
+	export let hasPartitionTrees = false;
 
 	// Result of comparing the currently-active tree's tip labels to the alignment headers.
 	// { state: 'ok'|'partial'|'none', matched, total, missing: string[] } or null when we can't check.
@@ -36,8 +39,10 @@
 
 	// Status display - parameters are used for Svelte reactivity tracking
 	const getStatusText = (_treeSource, _uploadedFile, _hasUploadedTree, _hasInferredTree) => {
-		if (treeSource === 'uploaded' && hasUploadedTree) {
-			return 'Using uploaded tree';
+		if (treeSource === 'partitioned' && hasPartitionTrees) {
+			return `Using the file's ${partitions} per-partition trees`;
+		} else if (treeSource === 'uploaded' && hasUploadedTree) {
+			return partitions > 1 ? "Using the first partition's tree" : 'Using uploaded tree';
 		} else if (treeSource === 'inferred' && hasInferredTree) {
 			return 'Using neighbor-joining tree';
 		} else if (treeSource === 'upload-new') {
@@ -227,6 +232,34 @@
 
 	<!-- Tree Source Options -->
 	<div class="tree-source-options">
+		{#if partitions > 1}
+			<div class="option-block" data-testid="partition-tree-option">
+				<label class="option-row">
+					<input
+						type="radio"
+						bind:group={treeSource}
+						value="partitioned"
+						on:change={handleTreeSourceChange}
+						disabled={!hasPartitionTrees || disabled}
+						class="option-radio"
+						data-testid="tree-source-partitioned"
+					/>
+					<span class="option-content">
+						<span class="option-text">Use the file's per-partition trees</span>
+						<span class="option-hint">
+							{#if hasPartitionTrees}
+								({partitions} partitions, one tree each, used in the browser. On the server a single
+								tree is shared by all partitions.)
+							{:else}
+								(This file has {partitions} partitions but not a tree for each of them, so one tree is
+								shared by all partitions.)
+							{/if}
+						</span>
+					</span>
+				</label>
+			</div>
+		{/if}
+
 		{#if hasUploadedTree}
 			<div class="option-block">
 				<label class="option-row">
@@ -239,7 +272,11 @@
 						class="option-radio"
 					/>
 					<span class="option-content">
-						<span class="option-text">Use uploaded tree</span>
+						<span class="option-text"
+							>{partitions > 1
+								? "Use the first partition's tree for all partitions"
+								: 'Use uploaded tree'}</span
+						>
 					</span>
 				</label>
 

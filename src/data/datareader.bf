@@ -197,7 +197,14 @@ function checkTreeString (treeS, treeID) {
 /*------------------------------------------------------------------------------------*/
 
 fileName = "/shared/data/user.nex";
+
+/* The data type and genetic code are chosen by the user and written to datareader_params.ibf by
+   the page before this file runs. genCodeID follows DM2's convention: 0..11 reads codon data under
+   that genetic code, -1 reads a non-coding nucleotide alignment and -2 reads an amino-acid
+   alignment. The page always mounts the params file next to this one; the 0 below is only the
+   value in force while that file is being read. */
 genCodeID = 0;
+ExecuteAFile ("./datareader_params.ibf");
 
 skipCodeSelectionStep = 1;
 ExecuteAFile	("./HyPhyGlobals.ibf");
@@ -250,7 +257,7 @@ if (genCodeID != (-2)) /* not an AA alignment */
 {
 	if (Rows(freqs) != 4)
 	{
-    except("This doesn't seem to be a nucelotide alignment. It had " + Rows(freqs) + " character states, whereas we expected 4. Perhaps you uploaded an amino-acid alignment by mistake?");
+    except("This doesn't seem to be a nucleotide alignment. It had " + Rows(freqs) + " character states, whereas we expected 4. Perhaps you uploaded an amino-acid alignment by mistake?");
     return 1;
 	}
 }
@@ -258,7 +265,7 @@ else
 {
 	if (Rows(freqs) != 20)
 	{
-    except("This doesn't seem to be a protein alignment. It had "+ Rows(freqs) + "character states, whereas we expected 20. Perhaps you uploaded a nucleotide alignment by mistake?");
+    except("This doesn't seem to be a protein alignment. It had "+ Rows(freqs) + " character states, whereas we expected 20. Perhaps you uploaded a nucleotide alignment by mistake?");
     return 1;
 	}
 }

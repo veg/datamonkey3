@@ -8,7 +8,9 @@ import { toastStore } from '../../stores/toast.js';
 import { get } from 'svelte/store';
 import { validateCodonAlignment, isJSParseableFormat } from '../utils/fastaValidation.js';
 import { fileMetricsStore } from '../../stores/fileInfo.js';
+import { dataTypeFromFileInfo, methodDataTypeIssue } from '../utils/dataType.js';
 import { calculateRuntimeEstimate } from '../utils/timingEstimates.js';
+import { newJobId } from '../utils/jobId.js';
 
 /**
  * Methods that require codon-aligned input (sequence length divisible by 3, no premature stop codons).
@@ -269,12 +271,13 @@ export class BaseAnalysisRunner {
 	 * @param {string} method - Analysis method name
 	 * @param {Object} [config={}] - Analysis configuration (used for geneticCodeId)
 	 */
-	validateInput(fastaData, treeData, method, config = {}) {
+	validateInput(fastaData, treeData, method, config = {}, inputOptions = {}) {
 		if (!fastaData || !fastaData.trim()) {
 			throw new Error('FASTA data is empty or invalid');
 		}
 
-		if (!treeData || !treeData.trim()) {
+		// A partitioned NEXUS run that uses the file's own trees has no separate tree to check.
+		if (!inputOptions.useFileTrees && (!treeData || !treeData.trim())) {
 			throw new Error('Tree data is empty or invalid');
 		}
 
@@ -288,7 +291,25 @@ export class BaseAnalysisRunner {
 		// parseAlignment would reject them with confusing "Sequence data found
 		// before header" errors. In those cases, defer validation to HyPhy on
 		// the analysis run — matching dm2's behavior.
-		if (CODON_AWARE_METHODS.has(method.toLowerCase()) && isJSParseableFormat(fastaData)) {
+		//
+		// A file datareader read as protein or non-coding nucleotide has no codons to check, and a
+		// method that cannot take that data type is refused here rather than failing inside HyPhy.
+		const dataType = dataTypeFromFileInfo(get(fileMetricsStore)?.FILE_INFO);
+		const fileInfo = get(fileMetricsStore)?.FILE_INFO;
+		const dataTypeIssue = methodDataTypeIssue(
+			method,
+			dataType,
+			fileInfo ? Number(fileInfo.gencodeid ?? 0) : null
+		);
+		if (dataTypeIssue) {
+			throw new Error(dataTypeIssue);
+		}
+		const isCodonData = dataType === null || dataType === 'codon';
+		if (
+			isCodonData &&
+			CODON_AWARE_METHODS.has(method.toLowerCase()) &&
+			isJSParseableFormat(fastaData)
+		) {
 			const geneticCodeId = config.geneticCodeId !== undefined ? config.geneticCodeId : 0;
 			const result = validateCodonAlignment(fastaData, geneticCodeId);
 			if (!result.valid) {
@@ -318,6 +339,7 @@ export class BaseAnalysisRunner {
 	 * Generate a unique job ID
 	 */
 	generateJobId(method) {
-		return `${method}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+		// The uuid makes the id unguessable: for backend runs it is the capability in a result link.
+		return newJobId(method);
 	}
 }
