@@ -147,6 +147,15 @@
 						<li>
 							<a
 								class="rounded-premium-sm px-3 py-2 text-premium-brand font-medium text-text-rich transition-colors duration-premium hover:bg-brand-whisper hover:text-brand-royal"
+								href="/api-docs"
+								data-testid="nav-api-docs"
+							>
+								API
+							</a>
+						</li>
+						<li>
+							<a
+								class="rounded-premium-sm px-3 py-2 text-premium-brand font-medium text-text-rich transition-colors duration-premium hover:bg-brand-whisper hover:text-brand-royal"
 								href="http://help.datamonkey.org"
 								target="_blank"
 								rel="noopener noreferrer"
@@ -191,6 +200,13 @@
 					>
 						WALRUS
 						<span class="rounded bg-accent-copper px-1.5 py-0.5 text-xs font-semibold text-white">NEW</span>
+					</a>
+					<a
+						class="block rounded-premium-sm px-3 py-3 text-base font-medium text-text-rich transition-colors duration-premium hover:bg-brand-whisper hover:text-brand-royal"
+						href="/api-docs"
+						onclick={closeMobileMenu}
+					>
+						API
 					</a>
 					<a
 						class="block rounded-premium-sm px-3 py-3 text-base font-medium text-text-rich transition-colors duration-premium hover:bg-brand-whisper hover:text-brand-royal"
