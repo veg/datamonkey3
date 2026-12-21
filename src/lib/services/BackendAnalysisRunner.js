@@ -1060,31 +1060,55 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 	}
 
 	/**
-	 * Cancel a running analysis
+	 * Cancel a running analysis.
+	 *
+	 * Tells the server to stop the job, then marks the record cancelled. `analysis` is the stored
+	 * record; it supplies the job id and method when this runner no longer tracks the job in
+	 * memory (after a reload, or when the job was never resubscribed).
+	 *
+	 * @returns {Promise<boolean>} true when '<method>:cancel' was sent to the server
 	 */
-	async cancelAnalysis(analysisId) {
-		// Find jobId for this analysis
-		for (const [jobId, aId] of this.activeAnalyses.entries()) {
+	async cancelAnalysis(analysisId, analysis = null) {
+		let jobId = null;
+		for (const [trackedJobId, aId] of this.activeAnalyses.entries()) {
 			if (aId === analysisId) {
-				// The server only registers '<method>:cancel' and reads `id` from the payload
-				// (lib/routes/analysis-routes.js); a bare 'cancel' event has no handler.
-				const method = this.jobMethods.get(jobId);
-				if (this.socket && this.socket.connected) {
-					if (method) {
-						this.socket.emit(`${backendMethodName(method)}:cancel`, { id: jobId });
-					} else {
-						console.warn(`Cannot cancel job ${jobId} on the server: its method is unknown`);
-					}
-				}
-				this.jobMethods.delete(jobId);
-				this.clearSubmissionWatchdog(jobId);
-				this.activeAnalyses.delete(jobId);
+				jobId = trackedJobId;
 				break;
 			}
+		}
+		jobId = jobId ?? analysis?.metadata?.jobId ?? null;
+		const method = (jobId && this.jobMethods.get(jobId)) || analysis?.method || null;
+
+		let serverNotified = false;
+		if (jobId && method) {
+			try {
+				if (!this.socket || !this.socket.connected) {
+					await this.connect();
+				}
+				if (this.socket && this.socket.connected) {
+					// The server only registers '<method>:cancel' and reads `id` from the payload
+					// (lib/routes/analysis-routes.js); a bare 'cancel' event has no handler.
+					this.socket.emit(`${backendMethodName(method)}:cancel`, { id: jobId });
+					serverNotified = true;
+				}
+			} catch (error) {
+				console.warn(`Could not reach the server to cancel job ${jobId}:`, error);
+			}
+		} else {
+			console.warn(
+				`Cannot cancel analysis ${analysisId} on the server: its job id or method is unknown`
+			);
+		}
+
+		if (jobId) {
+			this.jobMethods.delete(jobId);
+			this.clearSubmissionWatchdog(jobId);
+			this.activeAnalyses.delete(jobId);
 		}
 
 		// Use base class method to cancel in store
 		await super.cancelAnalysis(analysisId);
+		return serverNotified;
 	}
 
 	/**

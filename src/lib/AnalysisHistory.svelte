@@ -7,6 +7,7 @@
 	import AnalysisCard from './AnalysisCard.svelte';
 	import { Loader2, BadgeCheck } from 'lucide-svelte';
 	import { trackEvent } from './utils/analytics.js';
+	import { cancelAnalysisRun } from './services/cancelAnalysisRun.js';
 
 	// Props
 	export let onSelectAnalysis = (id) => {}; // Callback when analysis is selected
@@ -112,7 +113,12 @@
 				// Find the analysis to get method and progress for tracking
 				const analysis = sortedAnalyses.find((a) => a.id === analysisId);
 
-				await analysisStore.cancelAnalysis(analysisId);
+				const { serverNotified } = await cancelAnalysisRun(analysis, analysisId);
+				if (serverNotified === false) {
+					toastStore.warning(
+						'Marked as cancelled here, but the server could not be reached. The job may keep running on the cluster.'
+					);
+				}
 
 				// Track analysis cancellation
 				trackEvent('analysis-cancelled', {
