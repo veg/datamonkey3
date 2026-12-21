@@ -3,6 +3,8 @@
  * Kept here so an address change is a one-line edit.
  */
 
+import { MOVED_SEGMENT_URLS } from './legacyRoutes.js';
+
 // WALRUS — HyPhy 3 stage-flow codon workbench
 export const WALRUS_URL = 'https://veg.github.io/hyphy-3/';
 
@@ -15,9 +17,10 @@ export const LEGACY_DM2_URL = (import.meta.env?.VITE_LEGACY_DM2_URL || DEFAULT_L
 	.trim()
 	.replace(/\/+$/, '');
 
-// Methods served only by DM2 (paths from datamonkey-js config/routes.js). TN93 distance
+// Methods DM3 does not port (paths from datamonkey-js config/routes.js). TN93 distance
 // calculation has no route of its own in DM2; it runs inside HIV-TRACE, so it is named in that
-// entry rather than listed separately.
+// entry rather than listed separately. An entry with `url` has moved to its own site and is linked
+// there directly; the rest are linked at `path` on the legacy host.
 export const DM2_ONLY_METHODS = [
 	{
 		id: 'difFubar',
@@ -29,7 +32,8 @@ export const DM2_ONLY_METHODS = [
 		id: 'hivtrace',
 		name: 'HIV-TRACE',
 		description: 'Transmission clusters from TN93 pairwise distances',
-		path: '/hivtrace'
+		path: '/hivtrace',
+		url: MOVED_SEGMENT_URLS.hivtrace
 	},
 	{
 		id: 'flea',
@@ -42,4 +46,9 @@ export const DM2_ONLY_METHODS = [
 /** Full DM2 URL for a method path, using the configured legacy host. */
 export function legacyUrl(path) {
 	return `${LEGACY_DM2_URL}${path}`;
+}
+
+/** Where a hand-off entry is linked: its own site when it has one, else its path on the legacy host. */
+export function handoffUrl(method) {
+	return method.url || legacyUrl(method.path);
 }

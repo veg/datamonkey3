@@ -23,10 +23,20 @@ describe('legacy DM2 paths that reach DM3', () => {
 		expect(resolveLegacyRedirect(at('/fel/usage'), LEGACY).location).toBe(`${LEGACY}/fel/usage`);
 	});
 
-	it.each(['/hivtrace', '/citations', '/difFubar', '/flea', '/api/v1/status', '/apikey', '/help'])(
+	it.each(['/citations', '/difFubar', '/flea', '/api/v1/status', '/apikey', '/help'])(
 		'sends %s to the legacy host',
 		(path) => {
 			expect(resolveLegacyRedirect(at(path), LEGACY).location).toBe(`${LEGACY}${path}`);
+		}
+	);
+
+	it.each(['/hivtrace', '/HIVTRACE/', '/hivtrace/5446bc0d355080301f18a8c6?x=1'])(
+		'sends %s to the HIV-TRACE site root',
+		(path) => {
+			const expected = { status: 302, location: 'https://hivtrace.datamonkey.org/' };
+			expect(resolveLegacyRedirect(at(path), LEGACY)).toEqual(expected);
+			// It does not depend on a legacy host being configured.
+			expect(resolveLegacyRedirect(at(path), '')).toEqual(expected);
 		}
 	);
 
@@ -69,7 +79,7 @@ describe('legacy DM2 paths that reach DM3', () => {
 
 	it('does not redirect to itself when the legacy host is this origin', () => {
 		expect(resolveLegacyRedirect(at(`/fel/${ID}`, LEGACY), LEGACY)).toBeNull();
-		expect(resolveLegacyRedirect(at('/hivtrace'), '')).toBeNull();
-		expect(resolveLegacyRedirect(at('/hivtrace'), 'not a url')).toBeNull();
+		expect(resolveLegacyRedirect(at('/flea'), '')).toBeNull();
+		expect(resolveLegacyRedirect(at('/flea'), 'not a url')).toBeNull();
 	});
 });

@@ -1,6 +1,6 @@
 <script>
 	import { History, ExternalLink } from 'lucide-svelte';
-	import { DM2_ONLY_METHODS, legacyUrl } from './config/externalLinks.js';
+	import { DM2_ONLY_METHODS, handoffUrl } from './config/externalLinks.js';
 	import { trackEvent } from './utils/analytics.js';
 
 	// 'card' on the landing page, 'compact' under the method dropdown.
@@ -25,7 +25,7 @@
 		{#each DM2_ONLY_METHODS as m (m.id)}
 			<li>
 				<a
-					href={legacyUrl(m.path)}
+					href={handoffUrl(m)}
 					target="_blank"
 					rel="noopener noreferrer"
 					class="inline-flex items-center gap-1.5 font-semibold text-brand-royal hover:text-brand-deep"

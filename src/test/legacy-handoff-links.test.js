@@ -1,7 +1,12 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, cleanup } from '@testing-library/svelte';
 import LegacyMethodsCard from '../lib/LegacyMethodsCard.svelte';
-import { DM2_ONLY_METHODS, LEGACY_DM2_URL, legacyUrl } from '../lib/config/externalLinks.js';
+import {
+	DM2_ONLY_METHODS,
+	LEGACY_DM2_URL,
+	handoffUrl,
+	legacyUrl
+} from '../lib/config/externalLinks.js';
 
 afterEach(() => {
 	cleanup();
@@ -23,13 +28,20 @@ describe('DM2 hand-off links', () => {
 			const { getByTestId } = render(LegacyMethodsCard, { props: { variant } });
 			for (const m of DM2_ONLY_METHODS) {
 				const a = getByTestId(`legacy-link-${m.id}`);
-				expect(a.getAttribute('href')).toBe(`${LEGACY_DM2_URL}${m.path}`);
+				expect(a.getAttribute('href')).toBe(m.url || `${LEGACY_DM2_URL}${m.path}`);
 				expect(a.getAttribute('target')).toBe('_blank');
 				expect(a.getAttribute('rel')).toContain('noopener');
 				expect(a.textContent).toContain(m.name);
 			}
 		});
 	}
+
+	it('links HIV-TRACE at its own site, not through the legacy host', () => {
+		const hivtrace = DM2_ONLY_METHODS.find((m) => m.id === 'hivtrace');
+		expect(handoffUrl(hivtrace)).toBe('https://hivtrace.datamonkey.org/');
+		const flea = DM2_ONLY_METHODS.find((m) => m.id === 'flea');
+		expect(handoffUrl(flea)).toBe(`${LEGACY_DM2_URL}/flea`);
+	});
 
 	it('defaults to datamonkey.org', () => {
 		expect(legacyUrl('/flea')).toBe('https://www.datamonkey.org/flea');

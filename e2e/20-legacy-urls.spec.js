@@ -13,11 +13,19 @@ test.describe('Legacy DM2 URLs', () => {
 		expect(res.headers()['location']).toMatch(/^https?:\/\/[^/]+\/fel\/5f3c1a9e8b7d6c5a4b3e2d1f$/);
 	});
 
-	test('/hivtrace and /citations redirect to the legacy host', async ({ request }) => {
-		for (const path of ['/hivtrace', '/citations']) {
+	test('/citations redirects to the legacy host', async ({ request }) => {
+		const res = await request.get('/citations', { maxRedirects: 0 });
+		expect(res.status()).toBe(302);
+		expect(res.headers()['location']).toMatch(/^https?:\/\/[^/]+\/citations$/);
+	});
+
+	test('/hivtrace redirects to the HIV-TRACE site, which replaced the DM2 route', async ({
+		request
+	}) => {
+		for (const path of ['/hivtrace', '/hivtrace/5f3c1a9e8b7d6c5a4b3e2d1f']) {
 			const res = await request.get(path, { maxRedirects: 0 });
 			expect(res.status()).toBe(302);
-			expect(res.headers()['location']).toMatch(new RegExp(`^https?://[^/]+${path}$`));
+			expect(res.headers()['location']).toBe('https://hivtrace.datamonkey.org/');
 		}
 	});
 

@@ -6,7 +6,11 @@
  * deployment that is not behind the map. Rather than a 404, the visitor is sent to the same path on
  * the legacy host, or into DM3 with the method already chosen when DM3 serves that method.
  */
-import { DM3_LANDING_METHODS, LEGACY_SEGMENTS } from '../config/legacyRoutes.js';
+import {
+	DM3_LANDING_METHODS,
+	LEGACY_SEGMENTS,
+	MOVED_SEGMENT_URLS
+} from '../config/legacyRoutes.js';
 
 const LANDING_BY_SEGMENT = new Map(
 	Object.entries(DM3_LANDING_METHODS).map(([seg, method]) => [seg.toLowerCase(), method])
@@ -29,6 +33,12 @@ export function resolveLegacyRedirect(url, legacyBase) {
 		const params = new URLSearchParams(url.searchParams);
 		params.set('method', LANDING_BY_SEGMENT.get(segment));
 		return { status: 302, location: `/?${params.toString()}` };
+	}
+
+	// A service that left DM2 for its own site. Its old sub-paths do not exist there, so every
+	// request goes to the site root.
+	if (Object.hasOwn(MOVED_SEGMENT_URLS, segment)) {
+		return { status: 302, location: MOVED_SEGMENT_URLS[segment] };
 	}
 
 	if (!LEGACY_BY_SEGMENT.has(segment)) return null;

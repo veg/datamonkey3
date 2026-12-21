@@ -74,6 +74,15 @@ export const DM2_SEGMENTS = [
  */
 export const DM2_STATIC_SEGMENTS = ['assets', 'fleaupload'];
 
+/**
+ * DM2 segments whose service now lives on its own site. The DM2 route for these no longer resolves
+ * (the old host forwards the path to a site that only serves its root), so links and stray requests
+ * go straight to the new address instead of through the legacy host.
+ */
+export const MOVED_SEGMENT_URLS = {
+	hivtrace: 'https://hivtrace.datamonkey.org/'
+};
+
 /** Routes deliberately not carried to the legacy host. Empty: every active DM2 route is kept. */
 export const DM2_DROPPED_SEGMENTS = [];
 

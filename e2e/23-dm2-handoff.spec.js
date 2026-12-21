@@ -6,7 +6,12 @@
 import { test, expect } from './fixtures/coverage.js';
 import { freshStart, loadDemoFile, goToAnalyzeTab } from './fixtures/helpers.js';
 
-const EXPECTED = { difFubar: '/difFubar', hivtrace: '/hivtrace', flea: '/flea' };
+// HIV-TRACE has its own site; the other two are still DM2 routes on the legacy host.
+const EXPECTED = {
+	difFubar: /^https?:\/\/.+\/difFubar$/,
+	hivtrace: /^https:\/\/hivtrace\.datamonkey\.org\/$/,
+	flea: /^https?:\/\/.+\/flea$/
+};
 
 test.describe('DM2 hand-off links', () => {
 	test.beforeEach(async ({ page }) => {
@@ -16,9 +21,9 @@ test.describe('DM2 hand-off links', () => {
 	test('landing page card links to the DM2 pages', async ({ page }) => {
 		const card = page.getByTestId('legacy-methods-card');
 		await expect(card).toBeVisible();
-		for (const [id, path] of Object.entries(EXPECTED)) {
+		for (const [id, href] of Object.entries(EXPECTED)) {
 			const link = card.getByTestId(`legacy-link-${id}`);
-			await expect(link).toHaveAttribute('href', new RegExp(`^https?://.+${path}$`));
+			await expect(link).toHaveAttribute('href', href);
 			await expect(link).toHaveAttribute('target', '_blank');
 		}
 	});
@@ -28,11 +33,8 @@ test.describe('DM2 hand-off links', () => {
 		await goToAnalyzeTab(page);
 		const list = page.getByTestId('legacy-methods-compact');
 		await expect(list).toBeVisible();
-		for (const [id, path] of Object.entries(EXPECTED)) {
-			await expect(list.getByTestId(`legacy-link-${id}`)).toHaveAttribute(
-				'href',
-				new RegExp(`^https?://.+${path}$`)
-			);
+		for (const [id, href] of Object.entries(EXPECTED)) {
+			await expect(list.getByTestId(`legacy-link-${id}`)).toHaveAttribute('href', href);
 		}
 	});
 });
