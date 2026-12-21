@@ -6,7 +6,7 @@
 	import { X, Menu, FlaskConical } from 'lucide-svelte';
 	import { env } from '$env/dynamic/public';
 	import { afterNavigate } from '$app/navigation';
-	import { WALRUS_URL } from '../lib/config/externalLinks.js';
+	import { WALRUS_URL, LEGACY_DM2_URL } from '../lib/config/externalLinks.js';
 	import { trackEvent } from '../lib/utils/analytics.js';
 
 	// Get version from Vite define
@@ -267,6 +267,15 @@
 						onclick={() => trackEvent('walrus-link-clicked', { placement: 'footer' })}
 					>
 						WALRUS
+					</a>
+					<a
+						class="min-h-[44px] flex items-center rounded-premium-sm px-2 py-2 text-base text-text-slate transition-colors duration-premium hover:bg-brand-whisper hover:text-brand-royal sm:text-premium-body"
+						href={LEGACY_DM2_URL}
+						target="_blank"
+						rel="noopener noreferrer"
+						onclick={() => trackEvent('legacy-dm2-link-clicked', { placement: 'footer' })}
+					>
+						Datamonkey 2 (classic)
 					</a>
 				</div>
 			</div>
