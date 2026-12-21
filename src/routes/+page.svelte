@@ -49,7 +49,6 @@
 	import { resolveSelectedAnalysis } from '../lib/utils/analysisSelection.js';
 	import { trackEvent } from '../lib/utils/analytics.js';
 	import WalrusCard from '../lib/WalrusCard.svelte';
-	import LegacyMethodsCard from '../lib/LegacyMethodsCard.svelte';
 	import { toastStore } from '../stores/toast';
 	import { pendingScreenedFile } from '../stores/gardHandoff';
 	import Aioli from '@biowasm/aioli';
@@ -1750,8 +1749,6 @@
 			</h1>
 
 			<WalrusCard />
-
-			<LegacyMethodsCard />
 
 			{#if engineError}
 				<!-- The engine only powers Local execution and the HyPhy file reader. Everything else, the
