@@ -9,6 +9,8 @@ import {
 	freshStart,
 	uploadFile,
 	goToAnalyzeTab,
+	selectMethod,
+	clickRunAnalysis,
 	TEST_FILES,
 	DATA_TYPE_FILES
 } from './fixtures/helpers.js';
@@ -46,5 +48,27 @@ test.describe('default tree source', () => {
 		await expect(inferred).toBeVisible({ timeout: 60000 });
 		await expect(inferred).toBeChecked();
 		await expect(page.getByTestId('tree-source-uploaded')).toHaveCount(0);
+	});
+});
+
+test.describe('default tree source and AxoMEME', () => {
+	test.setTimeout(300000);
+
+	// small.nex carries a topology-only tree. It is now the default selection, and AxoMEME cannot use
+	// it, so the run takes the inferred tree and says so.
+	test('a topology-only file tree left as the default does not block AxoMEME', async ({ page }) => {
+		await freshStart(page);
+		await uploadFile(page, TEST_FILES['small.nex']);
+		await expect(async () => {
+			await goToAnalyzeTab(page);
+			await expect(page.locator('[data-testid="method-dropdown"]')).toBeVisible({ timeout: 5000 });
+		}).toPass({ timeout: 60000 });
+		await expect(page.getByTestId('tree-source-uploaded')).toBeChecked();
+		await selectMethod(page, 'AxoMEME');
+		expect(await clickRunAnalysis(page), 'run button was not clickable').toBe(true);
+		await expect(page.getByText(/uses the inferred neighbor-joining tree/i)).toBeVisible({
+			timeout: 30000
+		});
+		await expect(page.getByText(/AXOMEME analysis complete/i)).toBeVisible({ timeout: 180000 });
 	});
 });

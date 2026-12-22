@@ -194,6 +194,9 @@
 			//
 			// The executionMode toggle is therefore real for AxoMEME now; it used to be ignored because
 			// there was no server-side implementation to route to.
+			// Set when AxoMEME swaps a topology-only default tree for the inferred one, so that a backend
+			// run submits the same tree the checks below accepted.
+			let axomemeTree = null;
 			if (method.toLowerCase() === 'axomeme') {
 				if (!$currentFile || !$currentFile.id) {
 					throw new Error('No file selected for analysis');
@@ -221,7 +224,24 @@
 				// model reads a patristic distance matrix; a topology-only tree yields all-zero
 				// distances and an all-zero embedding, and the model would return confident numbers
 				// computed from nothing.
-				const tree = getSelectedTreeData();
+				let tree = getSelectedTreeData();
+				// The file's own tree is selected by default, and such trees are often topology-only.
+				// While that selection is still the default, use the inferred tree, which has lengths,
+				// and say so. A tree source the user picked themselves is never swapped: it gets the
+				// error below.
+				const inferredTree = $treeStore?.nj || '';
+				if (
+					tree &&
+					!treeHasBranchLengths(tree) &&
+					treeSourcePickedFor !== $fileMetricsStore &&
+					treeHasBranchLengths(inferredTree)
+				) {
+					tree = inferredTree;
+					axomemeTree = inferredTree;
+					toastStore.info(
+						'The tree in this file has no branch lengths, which AxoMEME needs, so this run uses the inferred neighbor-joining tree.'
+					);
+				}
 				if (!tree) {
 					throw new Error(
 						'AxoMEME needs a phylogenetic tree. Infer one or upload your own before running it.'
@@ -297,7 +317,7 @@
 				}
 
 				// Get tree data based on user's selection
-				let treeData = getSelectedTreeData();
+				let treeData = axomemeTree || getSelectedTreeData();
 				console.log('🌳 Tree selection for analysis:', {
 					source: selectedTreeSource,
 					treePreview: treeData ? treeData.substring(0, 100) + '...' : 'none'
