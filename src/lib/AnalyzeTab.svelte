@@ -11,6 +11,7 @@
 	import MethodSelector from './MethodSelector.svelte';
 	import FileIndicator from './FileIndicator.svelte';
 	import TabNavigation from './TabNavigation.svelte';
+	import { defaultTreeSource } from './utils/treeSource.js';
 	import TreeSourceSelector from './TreeSourceSelector.svelte';
 	import { treeHasBranchLengths } from './services/prescreen/scope.js';
 	import backendAnalysisRunner from './services/BackendAnalysisRunner.js';
@@ -427,6 +428,7 @@
 			uploadedFile
 		});
 		selectedTreeSource = treeSource;
+		treeSourcePickedFor = $fileMetricsStore;
 
 		// If there's an uploaded file in the event, store it
 		if (uploadedFile) {
@@ -444,6 +446,7 @@
 			const content = await file.text();
 			uploadedTreeFile = { content, file };
 			selectedTreeSource = 'upload-new';
+			treeSourcePickedFor = $fileMetricsStore;
 			// Persist to treeStore so MethodSelector (which only reads from the store)
 			// can tag the tree the user actually uploaded, not the NJ tree.
 			addTree('upload-new', content.trim(), $treeStore);
@@ -473,14 +476,19 @@
 		selectedTreeSource = hasUploadedTree ? 'uploaded' : 'upload-new';
 	}
 
-	// Multi-partition file: the file's own trees (one per partition) are offered as a tree source,
-	// and selected by default for a newly loaded file.
+	// Default for a newly loaded file: a tree the user supplied (the file's per-partition trees, or a
+	// tree that came with the file) is selected ahead of the inferred neighbor-joining tree. The
+	// default follows the trees as they arrive, because the metrics are stored before the trees are,
+	// and stops applying once the user picks a source for this file.
 	$: partitions = partitionCount($fileMetricsStore);
 	$: hasPartitionTrees = hasPerPartitionTrees($fileMetricsStore);
-	let partitionDefaultFor = null;
-	$: if ($fileMetricsStore && $fileMetricsStore !== partitionDefaultFor) {
-		partitionDefaultFor = $fileMetricsStore;
-		if (hasPartitionTrees) selectedTreeSource = PARTITION_TREE_SOURCE;
+	let treeSourcePickedFor = null;
+	$: if ($fileMetricsStore && treeSourcePickedFor !== $fileMetricsStore) {
+		selectedTreeSource = defaultTreeSource({
+			hasPartitionTrees,
+			hasUploadedTree: !!hasUploadedTree,
+			hasInferredTree: !!hasInferredTree
+		});
 	}
 	$: if ($fileMetricsStore && selectedTreeSource === PARTITION_TREE_SOURCE && !hasPartitionTrees) {
 		selectedTreeSource = hasInferredTree ? 'inferred' : hasUploadedTree ? 'uploaded' : 'upload-new';
