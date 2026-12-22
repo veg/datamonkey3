@@ -102,6 +102,11 @@ curl -s "$API/results/$ID" > fel.json`;
 		</p>
 	</div>
 
+	<p class="mb-8 text-sm text-gray-700" data-testid="api-cite">
+		Work that uses this API should cite Datamonkey 3 and the methods it ran; see
+		<a class="font-medium text-brand-royal underline" href="/cite">How to cite</a>.
+	</p>
+
 	<section class="mb-8">
 		<h2 class="mb-3 text-2xl font-semibold text-gray-900">Quick start</h2>
 		<pre class="overflow-x-auto rounded-lg bg-gray-900 p-4 text-sm text-gray-100"><code
