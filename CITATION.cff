@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+message: 'If you use Datamonkey 3, please cite the article below.'
+title: 'Datamonkey 3'
+type: software
+url: 'https://www.datamonkey.org'
+repository-code: 'https://github.com/veg/datamonkey3'
+license: MIT
+authors:
+  - family-names: Weaver
+    given-names: Steven
+  - family-names: Murrell
+    given-names: Ben
+  - family-names: Nekrutenko
+    given-names: Anton
+  - family-names: 'Kosakovsky Pond'
+    given-names: 'Sergei L.'
+preferred-citation:
+  type: article
+  title: 'Datamonkey 3: browser-native molecular evolution analysis'
+  authors:
+    - family-names: Weaver
+      given-names: Steven
+    - family-names: Murrell
+      given-names: Ben
+    - family-names: Nekrutenko
+      given-names: Anton
+    - family-names: 'Kosakovsky Pond'
+      given-names: 'Sergei L.'
+  journal: 'Frontiers in Bioinformatics'
+  year: 2026
+  volume: 6
+  start: 1876305
+  doi: '10.3389/fbinf.2026.1876305'
+  url: 'https://www.frontiersin.org/journals/bioinformatics/articles/10.3389/fbinf.2026.1876305/full'

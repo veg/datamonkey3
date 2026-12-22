@@ -88,6 +88,14 @@ Analytics only loads when both variables are set.
 2. Ensure visualization components are available at the correct endpoint
 3. Update documentation for the new method
 
+## Citation
+
+If you publish results obtained with Datamonkey 3, please cite:
+
+> Weaver S, Murrell B, Nekrutenko A and Kosakovsky Pond SL (2026) Datamonkey 3: browser-native molecular evolution analysis. _Front. Bioinform._ 6:1876305. doi: [10.3389/fbinf.2026.1876305](https://doi.org/10.3389/fbinf.2026.1876305)
+
+Each analysis method has its own paper, recorded in its result file under `analysis.citation`. The site's `/cite` page has the reference above with BibTeX.
+
 ## License
 
 [MIT License](LICENSE)

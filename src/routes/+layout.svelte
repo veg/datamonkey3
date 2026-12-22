@@ -212,6 +212,13 @@
 				<div class="flex items-center gap-6">
 					<a
 						class="min-h-[44px] flex items-center rounded-premium-sm px-2 py-2 text-base text-text-slate transition-colors duration-premium hover:bg-brand-whisper hover:text-brand-royal sm:text-premium-body"
+						href="/cite"
+						data-testid="footer-cite"
+					>
+						Cite
+					</a>
+					<a
+						class="min-h-[44px] flex items-center rounded-premium-sm px-2 py-2 text-base text-text-slate transition-colors duration-premium hover:bg-brand-whisper hover:text-brand-royal sm:text-premium-body"
 						href="https://github.com/stevenweaver/datamonkey3"
 						target="_blank"
 						rel="noopener noreferrer"
