@@ -79,8 +79,8 @@
 		<h2 class="mb-3 text-2xl font-semibold text-gray-900">Methods</h2>
 		<p class="text-sm text-gray-700">
 			Each analysis has its own paper. HyPhy records that reference in the result file under
-			<code class="rounded bg-gray-100 px-1.5 py-0.5">analysis.citation</code>, and most result pages
-			show it in their summary.
+			<code class="rounded bg-gray-100 px-1.5 py-0.5">analysis.citation</code>, and most result
+			pages show it in their summary.
 		</p>
 	</section>
 
