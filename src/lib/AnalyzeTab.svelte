@@ -11,6 +11,7 @@
 	import MethodSelector from './MethodSelector.svelte';
 	import FileIndicator from './FileIndicator.svelte';
 	import TabNavigation from './TabNavigation.svelte';
+	import { defaultTreeSource } from './utils/treeSource.js';
 	import TreeSourceSelector from './TreeSourceSelector.svelte';
 	import { treeHasBranchLengths } from './services/prescreen/scope.js';
 	import backendAnalysisRunner from './services/BackendAnalysisRunner.js';
@@ -193,6 +194,9 @@
 			//
 			// The executionMode toggle is therefore real for AxoMEME now; it used to be ignored because
 			// there was no server-side implementation to route to.
+			// Set when AxoMEME swaps a topology-only default tree for the inferred one, so that a backend
+			// run submits the same tree the checks below accepted.
+			let axomemeTree = null;
 			if (method.toLowerCase() === 'axomeme') {
 				if (!$currentFile || !$currentFile.id) {
 					throw new Error('No file selected for analysis');
@@ -220,7 +224,24 @@
 				// model reads a patristic distance matrix; a topology-only tree yields all-zero
 				// distances and an all-zero embedding, and the model would return confident numbers
 				// computed from nothing.
-				const tree = getSelectedTreeData();
+				let tree = getSelectedTreeData();
+				// The file's own tree is selected by default, and such trees are often topology-only.
+				// While that selection is still the default, use the inferred tree, which has lengths,
+				// and say so. A tree source the user picked themselves is never swapped: it gets the
+				// error below.
+				const inferredTree = $treeStore?.nj || '';
+				if (
+					tree &&
+					!treeHasBranchLengths(tree) &&
+					treeSourcePickedFor !== $fileMetricsStore &&
+					treeHasBranchLengths(inferredTree)
+				) {
+					tree = inferredTree;
+					axomemeTree = inferredTree;
+					toastStore.info(
+						'The tree in this file has no branch lengths, which AxoMEME needs, so this run uses the inferred neighbor-joining tree.'
+					);
+				}
 				if (!tree) {
 					throw new Error(
 						'AxoMEME needs a phylogenetic tree. Infer one or upload your own before running it.'
@@ -296,7 +317,7 @@
 				}
 
 				// Get tree data based on user's selection
-				let treeData = getSelectedTreeData();
+				let treeData = axomemeTree || getSelectedTreeData();
 				console.log('🌳 Tree selection for analysis:', {
 					source: selectedTreeSource,
 					treePreview: treeData ? treeData.substring(0, 100) + '...' : 'none'
@@ -427,6 +448,7 @@
 			uploadedFile
 		});
 		selectedTreeSource = treeSource;
+		treeSourcePickedFor = $fileMetricsStore;
 
 		// If there's an uploaded file in the event, store it
 		if (uploadedFile) {
@@ -444,6 +466,7 @@
 			const content = await file.text();
 			uploadedTreeFile = { content, file };
 			selectedTreeSource = 'upload-new';
+			treeSourcePickedFor = $fileMetricsStore;
 			// Persist to treeStore so MethodSelector (which only reads from the store)
 			// can tag the tree the user actually uploaded, not the NJ tree.
 			addTree('upload-new', content.trim(), $treeStore);
@@ -473,14 +496,19 @@
 		selectedTreeSource = hasUploadedTree ? 'uploaded' : 'upload-new';
 	}
 
-	// Multi-partition file: the file's own trees (one per partition) are offered as a tree source,
-	// and selected by default for a newly loaded file.
+	// Default for a newly loaded file: a tree the user supplied (the file's per-partition trees, or a
+	// tree that came with the file) is selected ahead of the inferred neighbor-joining tree. The
+	// default follows the trees as they arrive, because the metrics are stored before the trees are,
+	// and stops applying once the user picks a source for this file.
 	$: partitions = partitionCount($fileMetricsStore);
 	$: hasPartitionTrees = hasPerPartitionTrees($fileMetricsStore);
-	let partitionDefaultFor = null;
-	$: if ($fileMetricsStore && $fileMetricsStore !== partitionDefaultFor) {
-		partitionDefaultFor = $fileMetricsStore;
-		if (hasPartitionTrees) selectedTreeSource = PARTITION_TREE_SOURCE;
+	let treeSourcePickedFor = null;
+	$: if ($fileMetricsStore && treeSourcePickedFor !== $fileMetricsStore) {
+		selectedTreeSource = defaultTreeSource({
+			hasPartitionTrees,
+			hasUploadedTree: !!hasUploadedTree,
+			hasInferredTree: !!hasInferredTree
+		});
 	}
 	$: if ($fileMetricsStore && selectedTreeSource === PARTITION_TREE_SOURCE && !hasPartitionTrees) {
 		selectedTreeSource = hasInferredTree ? 'inferred' : hasUploadedTree ? 'uploaded' : 'upload-new';

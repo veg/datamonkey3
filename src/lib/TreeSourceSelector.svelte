@@ -267,6 +267,7 @@
 						type="radio"
 						bind:group={treeSource}
 						value="uploaded"
+						data-testid="tree-source-uploaded"
 						on:change={handleTreeSourceChange}
 						{disabled}
 						class="option-radio"
@@ -317,6 +318,7 @@
 					type="radio"
 					bind:group={treeSource}
 					value="inferred"
+					data-testid="tree-source-inferred"
 					on:change={handleTreeSourceChange}
 					disabled={!hasInferredTree || disabled}
 					class="option-radio"
