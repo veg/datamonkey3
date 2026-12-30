@@ -56,8 +56,20 @@ export function contrastFelSelectedSets(opts = {}) {
 }
 
 /**
+ * Branch sets HyPhy's contrast-fel.bf builds itself, so they need no tag on the tree. Spellings are
+ * the ones in the HyPhy build this app ships (static/wasm/hyphy) and are matched exactly.
+ */
+export const CONTRAST_FEL_BUILT_IN_SETS = Object.freeze([
+	'Internal branches',
+	'Terminal branches',
+	'Random set of branches',
+	'Unlabeled branches'
+]);
+
+/**
  * The set names tagged on at least one branch of a Newick string (`name{Set1}:0.1`).
- * A branch may carry several comma-separated tags (`{Set1,Set2}`).
+ * The text between the braces is one label, as HyPhy reads it: `{Set1,Set2}` is a single set
+ * called "Set1,Set2", not membership of two sets.
  * @param {string} newick
  * @returns {Set<string>}
  */
@@ -65,11 +77,8 @@ export function taggedBranchSets(newick) {
 	const tags = new Set();
 	if (typeof newick !== 'string') return tags;
 	for (const match of newick.matchAll(/\{([^{}]*)\}/g)) {
-		match[1]
-			.split(',')
-			.map((t) => t.trim())
-			.filter(Boolean)
-			.forEach((t) => tags.add(t));
+		const tag = match[1].trim();
+		if (tag) tags.add(tag);
 	}
 	return tags;
 }
@@ -97,6 +106,7 @@ export function untaggedBranchSets(newick, setNames) {
 /**
  * The Contrast-FEL branch sets that would be requested but have no tagged branch on the tree that
  * will be submitted: the tagged interactive tree in Interactive mode, the selected tree otherwise.
+ * HyPhy's built-in sets (CONTRAST_FEL_BUILT_IN_SETS) are never reported.
  *
  * @param {object} opts - the contrast-fel method options
  * @param {string} selectedTree - the tree chosen in the tree-source selector
@@ -105,5 +115,8 @@ export function untaggedBranchSets(newick, setNames) {
 export function contrastFelUntaggedSets(opts = {}, selectedTree = '') {
 	const tree =
 		opts.branchesToTest === 'Custom' ? selectedTree : opts.interactiveTree || selectedTree;
-	return untaggedBranchSets(tree, contrastFelSelectedSets(opts));
+	return untaggedBranchSets(
+		tree,
+		contrastFelSelectedSets(opts).filter((s) => !CONTRAST_FEL_BUILT_IN_SETS.includes(s))
+	);
 }

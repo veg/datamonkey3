@@ -222,11 +222,16 @@ export function sanitizeName(name) {
  * @param {string} fastaData - Raw FASTA content
  * @param {string} treeData - Newick tree string
  * @returns {{ sanitizedFasta: string, sanitizedTree: string }}
+ * @throws {Error} when two different names become the same name after sanitising
  */
 export function sanitizeSequenceNames(fastaData, treeData) {
 	// Build a mapping of original names to sanitized names from the FASTA headers
 	const nameMap = new Map();
 	const lines = fastaData.split(/\r?\n/);
+	// final name -> the header it came from, to catch two different headers that sanitising makes
+	// identical (A%7CB and A|B both become A_B). HyPhy would reject the alignment, or worse, pair a
+	// tree leaf with the wrong sequence.
+	const sourceOf = new Map();
 
 	for (const line of lines) {
 		if (line.startsWith('>')) {
@@ -235,6 +240,14 @@ export function sanitizeSequenceNames(fastaData, treeData) {
 			if (original !== sanitized) {
 				nameMap.set(original, sanitized);
 			}
+			const earlier = sourceOf.get(sanitized);
+			if (earlier !== undefined && earlier !== original) {
+				throw new Error(
+					`Sequence names "${earlier}" and "${original}" both become "${sanitized}" once ` +
+						'characters HyPhy cannot use are replaced. Please rename one of them.'
+				);
+			}
+			sourceOf.set(sanitized, original);
 		}
 	}
 

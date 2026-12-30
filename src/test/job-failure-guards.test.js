@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+	CONTRAST_FEL_BUILT_IN_SETS,
 	contrastFelSelectedSets,
 	contrastFelUntaggedSets,
 	taggedBranchSets,
@@ -16,7 +17,8 @@ describe('branch sets must be tagged on the submitted tree', () => {
 
 	it('reads the tags present in a Newick string', () => {
 		expect([...taggedBranchSets(both)].sort()).toEqual(['Set1', 'Set2']);
-		expect([...taggedBranchSets('(a{Set1,Set3}:1,b:1);')].sort()).toEqual(['Set1', 'Set3']);
+		// The text between the braces is one label, as HyPhy reads it.
+		expect([...taggedBranchSets('(a{Set1,Set3}:1,b:1);')]).toEqual(['Set1,Set3']);
 		expect(taggedBranchSets('(a:1,b:1);').size).toBe(0);
 		expect(taggedBranchSets(undefined).size).toBe(0);
 	});
@@ -47,6 +49,39 @@ describe('branch sets must be tagged on the submitted tree', () => {
 		};
 		expect(contrastFelUntaggedSets(opts, both)).toEqual(['Set1']);
 		expect(contrastFelUntaggedSets({ ...opts, interactiveTree: both }, '')).toEqual([]);
+	});
+
+	it("does not ask for tags on HyPhy's built-in sets", () => {
+		expect(CONTRAST_FEL_BUILT_IN_SETS).toEqual([
+			'Internal branches',
+			'Terminal branches',
+			'Random set of branches',
+			'Unlabeled branches'
+		]);
+		const untaggedTree = '((a:0.1,b:0.2):0.1,c:0.3);';
+		expect(
+			contrastFelUntaggedSets(
+				{
+					branchesToTest: 'Custom',
+					branchSet1: 'Internal branches',
+					branchSet2: 'Terminal branches'
+				},
+				untaggedTree
+			)
+		).toEqual([]);
+		expect(
+			contrastFelUntaggedSets(
+				{ branchesToTest: 'Custom', branchSet1: 'Set2', branchSet2: 'Unlabeled branches' },
+				onlySet2
+			)
+		).toEqual([]);
+		// A near miss is still a tag name, and still has to be on the tree.
+		expect(
+			contrastFelUntaggedSets(
+				{ branchesToTest: 'Custom', branchSet1: 'Internal', branchSet2: 'Terminal branches' },
+				untaggedTree
+			)
+		).toEqual(['Internal']);
 	});
 
 	it('checks the selected tree in Custom mode', () => {
@@ -81,6 +116,26 @@ describe('URL-encoded sequence names', () => {
 		expect(sanitizedFasta).toContain('>s_2');
 		expect(sanitizedFasta).not.toContain('%');
 		expect(sanitizedTree).toBe('((s_1:0.1,s_2:0.2):0.1,plain:0.3);');
+	});
+});
+
+describe('names that collide after sanitising', () => {
+	it('refuses an encoded and a literal spelling of the same name', () => {
+		expect(() => sanitizeSequenceNames('>A%7CB\nATG\n>A|B\nATG\n', '')).toThrow(
+			/"A%7CB" and "A\|B" both become "A_B"/
+		);
+	});
+
+	it('refuses two different escapes that collapse to the same name', () => {
+		expect(() => sanitizeSequenceNames('>x%AB1\nATG\n>x%CD1\nATG\n', '')).toThrow(/"x_1"/);
+	});
+
+	it('refuses a renamed header that lands on an untouched one', () => {
+		expect(() => sanitizeSequenceNames('>A_B\nATG\n>A|B\nATG\n', '')).toThrow(/"A_B"/);
+	});
+
+	it('leaves distinct names alone', () => {
+		expect(() => sanitizeSequenceNames('>A|B\nATG\n>A|C\nATG\n>D\nATG\n', '')).not.toThrow();
 	});
 });
 
