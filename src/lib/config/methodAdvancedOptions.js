@@ -121,14 +121,18 @@ export const METHOD_ADVANCED_OPTIONS = {
 			type: 'select',
 			label: 'Multiple hits',
 			default: 'None',
-			options: ['None', 'Double', 'Triple', 'Double+Triple'],
+			// HyPhy's MEME accepts exactly these three; a lone 'Triple' is rejected at start-up.
+			options: ['None', 'Double', 'Double+Triple'],
 			description: 'Include support for multiple nucleotide substitutions'
 		},
 		site_multihit: {
 			type: 'select',
 			label: 'Site multiple hits',
 			default: 'Estimate',
-			options: ['Estimate', 'None'],
+			// HyPhy's MEME accepts Estimate or Global here, and only asks when multiple hits are on.
+			options: ['Estimate', 'Global'],
+			dependsOn: 'multiple_hits',
+			enabledWhen: ['Double', 'Double+Triple'],
 			description: 'How to handle multiple hits per site'
 		},
 		impute_states: {

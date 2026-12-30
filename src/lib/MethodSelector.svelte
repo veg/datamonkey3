@@ -15,7 +15,11 @@
 	import { treeHasBranchLengths } from './services/prescreen/scope.js';
 	import { AlertTriangle, Play, Loader2 } from 'lucide-svelte';
 	import { trackEvent } from './utils/analytics.js';
-	import { countBranchGroups, contrastFelHasEnoughGroups } from './utils/branchGroupValidation.js';
+	import {
+		countBranchGroups,
+		contrastFelHasEnoughGroups,
+		contrastFelUntaggedSets
+	} from './utils/branchGroupValidation.js';
 	import { executionAdvice } from './utils/executionAdvice.js';
 	// callModes.js is a leaf (no imports) precisely so this line costs the main chunk nothing but the
 	// constants — see the note at the top of that file.
@@ -535,9 +539,19 @@
 	// downstream in HyPhy (subtracting an empty matrix from the rate matrix), so gate it here.
 	//   - Interactive mode: count distinct groups tagged on the tree (selectionSetCount).
 	//   - Custom mode: require the first two branch-set text fields to be non-empty.
-	$: contrastFelBranchesValid =
+	//
+	// Every branch set that will be requested must also be tagged on at least one branch of the tree
+	// that will be submitted. The set NAMES exist as soon as the selector opens (Set1, Set2), so
+	// counting names alone lets through a tree where only one of them was ever used, and HyPhy then
+	// stops on the empty set after the job has been queued.
+	$: contrastFelMissingSets =
+		selectedMethod?.toLowerCase() === 'contrast-fel'
+			? contrastFelUntaggedSets(methodOptions?.[selectedMethod] || {}, selectedTreeData)
+			: [];
+	$: contrastFelEnoughGroups =
 		selectedMethod?.toLowerCase() !== 'contrast-fel' ||
 		contrastFelHasEnoughGroups(methodOptions?.[selectedMethod] || {});
+	$: contrastFelBranchesValid = contrastFelEnoughGroups && contrastFelMissingSets.length === 0;
 
 	// Update a single method option (avoids bind:value inside {#each} which breaks in Svelte 5.23+)
 	function updateMethodOption(key, value) {
@@ -595,7 +609,7 @@
 		// the button is also disabled in this state, but guard the handler directly too.
 		if (selectedMethod?.toLowerCase() === 'contrast-fel' && !contrastFelBranchesValid) {
 			console.warn(
-				'🚫 METHODSELECTOR - Blocked Contrast-FEL submission: needs at least two branch groups'
+				'🚫 METHODSELECTOR - Blocked Contrast-FEL submission: needs at least two branch groups, each with a tagged branch'
 			);
 			return;
 		}
@@ -1130,7 +1144,22 @@
 					<span>Please select TEST and REFERENCE branches on the tree before running RELAX.</span>
 				</div>
 			{/if}
-			{#if selectedMethod?.toLowerCase() === 'contrast-fel' && !contrastFelBranchesValid}
+			{#if selectedMethod?.toLowerCase() === 'contrast-fel' && contrastFelEnoughGroups && contrastFelMissingSets.length > 0}
+				<div class="branch-validation-warning" data-testid="contrast-fel-untagged-warning">
+					<AlertTriangle class="warning-icon" />
+					<span>
+						{#if methodOptions?.[selectedMethod]?.branchesToTest === 'Custom'}
+							No branch in the selected tree is tagged {contrastFelMissingSets.join(', ')}. Use
+							branch set names that appear in the tree as {'{name}'} tags, or switch to Interactive mode
+							to tag branches.
+						{:else}
+							No branch is assigned to {contrastFelMissingSets.join(', ')} — please assign at least one
+							branch to each group.
+						{/if}
+					</span>
+				</div>
+			{/if}
+			{#if selectedMethod?.toLowerCase() === 'contrast-fel' && !contrastFelEnoughGroups}
 				<div class="branch-validation-warning" data-testid="contrast-fel-groups-warning">
 					<AlertTriangle class="warning-icon" />
 					<span>

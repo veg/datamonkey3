@@ -299,6 +299,8 @@ class BackendAnalysisRunner extends BaseAnalysisRunner {
 					error?.output,
 					error?.hyphyError,
 					error?.message,
+					// A job the server refuses outright carries its reason in `error`.
+					error?.error,
 					typeof error === 'string' ? error : ''
 				) || '';
 			let userFacingError = `Analysis failed: ${errorMsg}`;
