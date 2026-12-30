@@ -152,4 +152,15 @@ describe('multiple-hits options', () => {
 		}
 		expect(METHOD_ADVANCED_OPTIONS.meme.multiple_hits.options).toEqual(VALID);
 	});
+
+	it('offers only site-multihit values HyPhy accepts', () => {
+		for (const [method, options] of Object.entries(METHOD_ADVANCED_OPTIONS)) {
+			for (const key of ['siteMultihit', 'site_multihit']) {
+				if (options[key]?.options) {
+					expect(options[key].options, `${method}.${key}`).toEqual(['Estimate', 'Global']);
+				}
+			}
+		}
+		expect(METHOD_ADVANCED_OPTIONS.meme.site_multihit.options).toEqual(['Estimate', 'Global']);
+	});
 });

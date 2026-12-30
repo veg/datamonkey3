@@ -129,7 +129,10 @@ export const METHOD_ADVANCED_OPTIONS = {
 			type: 'select',
 			label: 'Site multiple hits',
 			default: 'Estimate',
-			options: ['Estimate', 'None'],
+			// HyPhy's MEME accepts Estimate or Global here, and only asks when multiple hits are on.
+			options: ['Estimate', 'Global'],
+			dependsOn: 'multiple_hits',
+			enabledWhen: ['Double', 'Double+Triple'],
 			description: 'How to handle multiple hits per site'
 		},
 		impute_states: {
