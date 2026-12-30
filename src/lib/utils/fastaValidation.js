@@ -201,8 +201,11 @@ export function getSequenceStats(sequences) {
  */
 export function sanitizeName(name) {
 	if (!name) return name;
+	// Some tools write URL-encoded headers (%7C for |, %3A for :). HyPhy cannot use a name with a
+	// '%' in it, so treat each escape, and any stray '%', like the character it stands for.
+	let sanitized = name.replace(/%[0-9A-Fa-f]{2}|%/g, '_');
 	// Replace characters invalid in Newick format with underscores
-	let sanitized = name.replace(/[|() ,;:[\]'"]/g, '_');
+	sanitized = sanitized.replace(/[|() ,;:[\]'"]/g, '_');
 	// Collapse consecutive underscores to a single underscore
 	sanitized = sanitized.replace(/_+/g, '_');
 	// Strip leading and trailing underscores

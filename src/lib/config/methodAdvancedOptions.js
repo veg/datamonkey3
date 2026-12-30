@@ -121,7 +121,8 @@ export const METHOD_ADVANCED_OPTIONS = {
 			type: 'select',
 			label: 'Multiple hits',
 			default: 'None',
-			options: ['None', 'Double', 'Triple', 'Double+Triple'],
+			// HyPhy's MEME accepts exactly these three; a lone 'Triple' is rejected at start-up.
+			options: ['None', 'Double', 'Double+Triple'],
 			description: 'Include support for multiple nucleotide substitutions'
 		},
 		site_multihit: {
